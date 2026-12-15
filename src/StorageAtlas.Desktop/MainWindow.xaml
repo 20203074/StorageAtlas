@@ -5,11 +5,11 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="clr-namespace:StorageAtlas.Desktop.ViewModels"
         mc:Ignorable="d"
-        Title="StorageAtlas — 읽기 전용 스토리지 분석기 (Phase 1)"
-        Height="780"
-        Width="1320"
-        MinHeight="560"
-        MinWidth="960"
+        Title="StorageAtlas — 오프라인 카탈로그 &amp; 안전 정리 도구 (Phase 3)"
+        Height="860"
+        Width="1480"
+        MinHeight="640"
+        MinWidth="1100"
         Background="{StaticResource AppBackgroundBrush}"
         FontFamily="Segoe UI">
     <Grid Margin="14">
@@ -20,7 +20,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Header & Scan Controls -->
+        <!-- Header & Privilege / Scan Controls -->
         <Border Grid.Row="0"
                 Background="{StaticResource SurfaceBrush}"
                 BorderBrush="{StaticResource BorderBrushLight}"
@@ -40,15 +40,59 @@
                                    FontSize="20"
                                    FontWeight="Bold"
                                    Foreground="{StaticResource TextPrimaryBrush}" />
+
+                        <!-- Recycle Bin Safety Badge -->
                         <Border Background="{StaticResource ReadOnlyBadgeBgBrush}"
                                 CornerRadius="10"
                                 Padding="8,2"
                                 Margin="10,0,0,0"
                                 VerticalAlignment="Center">
-                            <TextBlock Text="READ-ONLY 안전 모드"
+                            <TextBlock Text="휴지통 안전 모드 (영구 삭제 금지)"
                                        FontSize="11"
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource ReadOnlyBadgeFgBrush}" />
+                        </Border>
+
+                        <!-- Privilege Status Badge -->
+                        <Border CornerRadius="10"
+                                Padding="8,2"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="#F1F5F9" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsAdministrator}" Value="True">
+                                            <Setter Property="Background" Value="#FEF3C7" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="{Binding PrivilegeBadgeText}" FontSize="11" FontWeight="SemiBold">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="#475569" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsAdministrator}" Value="True">
+                                                <Setter Property="Foreground" Value="#B45309" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Border>
+
+                        <!-- Offline Catalog Badge -->
+                        <Border Background="#EEF2FF"
+                                CornerRadius="10"
+                                Padding="8,2"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Visibility="{Binding IsViewingOfflineSnapshot, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="OFFLINE 카탈로그 보기 (삭제 비활성)"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="#4338CA" />
                         </Border>
                     </StackPanel>
                     <TextBlock Text="{Binding ActiveTargetDisplay}"
@@ -59,13 +103,27 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="드라이브 새로고침"
+                    <Button Content="관리자 권한으로 다시 시작"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding RestartAsAdminCommand}"
+                            Visibility="{Binding ShowRestartAsAdminButton, Converter={StaticResource BoolToVis}}"
+                            Margin="0,0,10,0" />
+                    <CheckBox Content="스캔 후 자동 저장"
+                              IsChecked="{Binding AutoSaveSnapshotOnScanComplete, Mode=TwoWay}"
+                              VerticalAlignment="Center"
+                              Foreground="{StaticResource TextSecondaryBrush}"
+                              Margin="0,0,10,0" />
+                    <Button Content="새로고침"
                             Style="{StaticResource SecondaryButtonStyle}"
                             Command="{Binding RefreshDrivesCommand}"
                             Margin="0,0,8,0" />
                     <Button Content="폴더 선택..."
                             Style="{StaticResource SecondaryButtonStyle}"
                             Command="{Binding BrowseFolderCommand}"
+                            Margin="0,0,8,0" />
+                    <Button Content="스냅샷 저장"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding SaveCurrentSnapshotCommand}"
                             Margin="0,0,8,0" />
                     <Button Content="스캔 시작"
                             Style="{StaticResource PrimaryButtonStyle}"
@@ -98,11 +156,12 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding StatusMessage}"
-                                   FontWeight="SemiBold"
-                                   Foreground="{StaticResource TextPrimaryBrush}" />
-                    </StackPanel>
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding StatusMessage}"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource TextPrimaryBrush}"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Foreground="{StaticResource TextSecondaryBrush}" Margin="12,0,0,0">
@@ -160,108 +219,272 @@
             </Grid>
         </Border>
 
-        <!-- Main Workspace: Drives (Left) | Folder Tree (Center) | Large Files & Warnings (Right) -->
+        <!-- Main Workspace: Drives & Saved Catalog (Left) | Folder Tree (Center) | Analysis & Deletion Tabs (Right) -->
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="285" MinWidth="220" />
+                <ColumnDefinition Width="305" MinWidth="240" />
                 <ColumnDefinition Width="8" />
-                <ColumnDefinition Width="420" MinWidth="260" />
+                <ColumnDefinition Width="375" MinWidth="240" />
                 <ColumnDefinition Width="8" />
-                <ColumnDefinition Width="*" MinWidth="360" />
+                <ColumnDefinition Width="*" MinWidth="460" />
             </Grid.ColumnDefinitions>
 
-            <!-- Left Sidebar: Connected Drives -->
-            <Border Grid.Column="0"
-                    Background="{StaticResource SurfaceBrush}"
-                    BorderBrush="{StaticResource BorderBrushLight}"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Padding="10">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
+            <!-- Left Sidebar: Live Drives + Saved Offline Catalog -->
+            <Grid Grid.Column="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" MinHeight="180" />
+                    <RowDefinition Height="8" />
+                    <RowDefinition Height="1.15*" MinHeight="200" />
+                </Grid.RowDefinitions>
 
-                    <StackPanel Grid.Row="0" Margin="2,0,2,8">
-                        <TextBlock Text="연결된 드라이브"
-                                   FontSize="14"
-                                   FontWeight="SemiBold"
-                                   Foreground="{StaticResource TextPrimaryBrush}" />
-                        <TextBlock Text="볼륨 시리얼 번호(SN) 기준 식별"
-                                   FontSize="11.5"
-                                   Foreground="{StaticResource TextMutedBrush}"
-                                   Margin="0,2,0,0" />
-                    </StackPanel>
+                <!-- Connected Drives -->
+                <Border Grid.Row="0"
+                        Background="{StaticResource SurfaceBrush}"
+                        BorderBrush="{StaticResource BorderBrushLight}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="10">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
 
-                    <ListBox Grid.Row="1"
-                             ItemsSource="{Binding Drives}"
-                             SelectedItem="{Binding SelectedDrive, Mode=TwoWay}"
-                             BorderThickness="0"
-                             Background="Transparent"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                        <ListBox.ItemContainerStyle>
-                            <Style TargetType="ListBoxItem">
-                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                <Setter Property="Padding" Value="0" />
-                                <Setter Property="Margin" Value="0,0,0,8" />
-                                <Setter Property="Template">
-                                    <Setter.Value>
-                                        <ControlTemplate TargetType="ListBoxItem">
-                                            <Border x:Name="CardBorder"
-                                                    Background="{StaticResource SubtleSurfaceBrush}"
-                                                    BorderBrush="{StaticResource BorderBrushLight}"
-                                                    BorderThickness="1"
-                                                    CornerRadius="6"
-                                                    Padding="10,8">
-                                                <ContentPresenter />
+                        <StackPanel Grid.Row="0" Margin="2,0,2,8">
+                            <TextBlock Text="연결된 드라이브"
+                                       FontSize="14"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource TextPrimaryBrush}" />
+                            <TextBlock Text="볼륨 시리얼 번호(SN) 기준 식별"
+                                       FontSize="11.5"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       Margin="0,2,0,0" />
+                        </StackPanel>
+
+                        <ListBox Grid.Row="1"
+                                 ItemsSource="{Binding Drives}"
+                                 SelectedItem="{Binding SelectedDrive, Mode=TwoWay}"
+                                 BorderThickness="0"
+                                 Background="Transparent"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="0" />
+                                    <Setter Property="Margin" Value="0,0,0,8" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="CardBorder"
+                                                        Background="{StaticResource SubtleSurfaceBrush}"
+                                                        BorderBrush="{StaticResource BorderBrushLight}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="6"
+                                                        Padding="10,8">
+                                                    <ContentPresenter />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="CardBorder" Property="Background" Value="#EFF6FF" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="CardBorder" Property="Background" Value="#EFF6FF" />
+                                                        <Setter TargetName="CardBorder" Property="BorderBrush" Value="{StaticResource PrimaryAccentBrush}" />
+                                                        <Setter TargetName="CardBorder" Property="BorderThickness" Value="1.5" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:DriveItemViewModel}">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding HeaderText}"
+                                                   FontWeight="SemiBold"
+                                                   FontSize="13"
+                                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding MetaText}"
+                                                   FontSize="11.5"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   Margin="0,2,0,6" />
+                                        <ProgressBar Height="6"
+                                                     Minimum="0"
+                                                     Maximum="100"
+                                                     Value="{Binding UsagePercentage, Mode=OneWay}"
+                                                     Foreground="{StaticResource PrimaryAccentBrush}"
+                                                     Background="#E2E8F0"
+                                                     BorderThickness="0" />
+                                        <TextBlock Text="{Binding CapacitySummaryText}"
+                                                   FontSize="11"
+                                                   Foreground="{StaticResource TextMutedBrush}"
+                                                   Margin="0,5,0,0"
+                                                   TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </Border>
+
+                <GridSplitter Grid.Row="1"
+                              Height="6"
+                              HorizontalAlignment="Stretch"
+                              VerticalAlignment="Center"
+                              Background="Transparent" />
+
+                <!-- Saved Offline Catalog -->
+                <Border Grid.Row="2"
+                        Background="{StaticResource SurfaceBrush}"
+                        BorderBrush="{StaticResource BorderBrushLight}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="10">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="2,0,2,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="저장된 오프라인 카탈로그"
+                                           FontSize="14"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimaryBrush}" />
+                                <TextBlock Text="{Binding CatalogStatusSummary}"
+                                           FontSize="11"
+                                           Foreground="{StaticResource TextMutedBrush}"
+                                           TextTrimming="CharacterEllipsis"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    Content="새로고침"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="8,4"
+                                    FontSize="11.5"
+                                    VerticalAlignment="Center"
+                                    Command="{Binding RefreshCatalogCommand}" />
+                        </Grid>
+
+                        <ListBox Grid.Row="1"
+                                 ItemsSource="{Binding SavedSnapshots}"
+                                 SelectedItem="{Binding SelectedSnapshot, Mode=TwoWay}"
+                                 BorderThickness="0"
+                                 Background="Transparent"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="0" />
+                                    <Setter Property="Margin" Value="0,0,0,6" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="SnapBorder"
+                                                        Background="{StaticResource SubtleSurfaceBrush}"
+                                                        BorderBrush="{StaticResource BorderBrushLight}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="6"
+                                                        Padding="9,7">
+                                                    <ContentPresenter />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="SnapBorder" Property="Background" Value="#EFF6FF" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="SnapBorder" Property="Background" Value="#EFF6FF" />
+                                                        <Setter TargetName="SnapBorder" Property="BorderBrush" Value="{StaticResource PrimaryAccentBrush}" />
+                                                        <Setter TargetName="SnapBorder" Property="BorderThickness" Value="1.5" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:CatalogSnapshotItemViewModel}">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0"
+                                                       Text="{Binding HeaderText}"
+                                                       FontWeight="SemiBold"
+                                                       FontSize="12.5"
+                                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <Border Grid.Column="1"
+                                                    CornerRadius="8"
+                                                    Padding="7,1"
+                                                    Margin="6,0,0,0"
+                                                    VerticalAlignment="Center">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="#F1F5F9" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsVolumeOnline}" Value="True">
+                                                                <Setter Property="Background" Value="#DCFCE7" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBlock Text="{Binding StatusBadgeText}" FontSize="10.5" FontWeight="SemiBold">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="#64748B" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsVolumeOnline}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#15803D" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
                                             </Border>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="CardBorder" Property="Background" Value="#EFF6FF" />
-                                                </Trigger>
-                                                <Trigger Property="IsSelected" Value="True">
-                                                    <Setter TargetName="CardBorder" Property="Background" Value="#EFF6FF" />
-                                                    <Setter TargetName="CardBorder" Property="BorderBrush" Value="{StaticResource PrimaryAccentBrush}" />
-                                                    <Setter TargetName="CardBorder" Property="BorderThickness" Value="1.5" />
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </Setter.Value>
-                                </Setter>
-                            </Style>
-                        </ListBox.ItemContainerStyle>
+                                        </Grid>
 
-                        <ListBox.ItemTemplate>
-                            <DataTemplate DataType="{x:Type vm:DriveItemViewModel}">
-                                <StackPanel>
-                                    <TextBlock Text="{Binding HeaderText}"
-                                               FontWeight="SemiBold"
-                                               FontSize="13"
-                                               Foreground="{StaticResource TextPrimaryBrush}"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{Binding MetaText}"
-                                               FontSize="11.5"
-                                               Foreground="{StaticResource TextSecondaryBrush}"
-                                               Margin="0,2,0,6" />
-                                    <ProgressBar Height="6"
-                                                 Minimum="0"
-                                                 Maximum="100"
-                                                 Value="{Binding UsagePercentage, Mode=OneWay}"
-                                                 Foreground="{StaticResource PrimaryAccentBrush}"
-                                                 Background="#E2E8F0"
-                                                 BorderThickness="0" />
-                                    <TextBlock Text="{Binding CapacitySummaryText}"
-                                               FontSize="11"
-                                               Foreground="{StaticResource TextMutedBrush}"
-                                               Margin="0,5,0,0"
-                                               TextWrapping="Wrap" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                </Grid>
-            </Border>
+                                        <TextBlock Text="{Binding RootPath}"
+                                                   FontSize="11.5"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{Binding RootPath}"
+                                                   Margin="0,2,0,0" />
+                                        <TextBlock Text="{Binding MetaText}"
+                                                   FontSize="10.5"
+                                                   Foreground="{StaticResource TextMutedBrush}"
+                                                   Margin="0,1,0,0" />
+                                        <TextBlock Text="{Binding StatsText}"
+                                                   FontSize="10.5"
+                                                   Foreground="{StaticResource PrimaryAccentBrush}"
+                                                   FontWeight="Medium"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <Button Grid.Row="2"
+                                Content="선택 스냅샷 오프라인 불러오기"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Command="{Binding LoadSelectedSnapshotCommand}"
+                                Margin="0,8,0,0" />
+                    </Grid>
+                </Border>
+            </Grid>
 
             <GridSplitter Grid.Column="1"
                           Width="6"
@@ -291,6 +514,7 @@
                                    FontSize="11.5"
                                    Foreground="{StaticResource TextMutedBrush}"
                                    TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding ScannedVolumeSummary}"
                                    Margin="0,2,0,0" />
                     </StackPanel>
 
@@ -337,7 +561,7 @@
                                     </StackPanel>
 
                                     <ProgressBar Grid.Column="1"
-                                                 Width="56"
+                                                 Width="54"
                                                  Height="6"
                                                  Minimum="0"
                                                  Maximum="100"
@@ -373,7 +597,7 @@
                           VerticalAlignment="Stretch"
                           Background="Transparent" />
 
-            <!-- Right Panel: Large Files & Scan Warnings -->
+            <!-- Right Panel: Analysis, Cleanup, Offline Search, Deletion History, Warnings -->
             <Border Grid.Column="4"
                     Background="{StaticResource SurfaceBrush}"
                     BorderBrush="{StaticResource BorderBrushLight}"
@@ -393,7 +617,7 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Grid.Column="0">
-                            <TextBlock Text="선택 폴더 상세"
+                            <TextBlock Text="선택 폴더 분석 및 안전 정리"
                                        FontSize="14"
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource TextPrimaryBrush}" />
@@ -406,7 +630,7 @@
                         </StackPanel>
 
                         <CheckBox Grid.Column="1"
-                                  Content="하위 폴더 포함"
+                                  Content="대용량: 하위 폴더 포함"
                                   IsChecked="{Binding IncludeSubdirectoriesInLargeFiles, Mode=TwoWay}"
                                   VerticalAlignment="Center"
                                   Foreground="{StaticResource TextSecondaryBrush}"
@@ -414,47 +638,573 @@
                     </Grid>
 
                     <TabControl Grid.Row="1" BorderBrush="{StaticResource BorderBrushLight}">
+                        <!-- Tab 1: Large Files + Safe Recycle Bin Delete -->
                         <TabItem Header="{Binding LargeFilesTabHeader}">
-                            <DataGrid ItemsSource="{Binding LargeFiles}"
-                                      AutoGenerateColumns="False"
-                                      IsReadOnly="True"
-                                      HeadersVisibility="Column"
-                                      GridLinesVisibility="Horizontal"
-                                      HorizontalGridLinesBrush="#EEF2F7"
-                                      RowBackground="White"
-                                      AlternatingRowBackground="#F8FAFC"
-                                      BorderThickness="0"
-                                      CanUserAddRows="False"
-                                      CanUserDeleteRows="False"
-                                      EnableRowVirtualization="True"
-                                      SelectionMode="Single">
-                                <DataGrid.Columns>
-                                    <DataGridTextColumn Header="파일명" Binding="{Binding Name}" Width="2*" />
-                                    <DataGridTextColumn Header="용량" Binding="{Binding SizeText}" SortMemberPath="SizeBytes" Width="95">
-                                        <DataGridTextColumn.ElementStyle>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="HorizontalAlignment" Value="Right" />
-                                                <Setter Property="FontWeight" Value="SemiBold" />
-                                                <Setter Property="Foreground" Value="{StaticResource PrimaryAccentBrush}" />
-                                                <Setter Property="Padding" Value="0,0,6,0" />
-                                            </Style>
-                                        </DataGridTextColumn.ElementStyle>
-                                    </DataGridTextColumn>
-                                    <DataGridTextColumn Header="비율" Binding="{Binding PercentageText}" SortMemberPath="PercentageOfFolder" Width="65">
-                                        <DataGridTextColumn.ElementStyle>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="HorizontalAlignment" Value="Right" />
-                                                <Setter Property="Padding" Value="0,0,6,0" />
-                                            </Style>
-                                        </DataGridTextColumn.ElementStyle>
-                                    </DataGridTextColumn>
-                                    <DataGridTextColumn Header="확장자" Binding="{Binding ExtensionDisplay}" Width="70" />
-                                    <DataGridTextColumn Header="수정일" Binding="{Binding LastModifiedDisplay}" Width="120" />
-                                    <DataGridTextColumn Header="상대 위치" Binding="{Binding RelativeFolder}" Width="2*" />
-                                </DataGrid.Columns>
-                            </DataGrid>
+                            <Grid Margin="6">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <Grid Grid.Row="0" Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding SelectedLargeFilesSummary}"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding OfflineDeletionBlockedHint}"
+                                                   Foreground="#4338CA"
+                                                   FontSize="11.5"
+                                                   Margin="12,0,0,0"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <Button Content="선택 해제"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="10,5"
+                                                Command="{Binding ClearLargeFilesSelectionCommand}"
+                                                Margin="0,0,8,0" />
+                                        <Button Content="선택 항목 휴지통으로 이동"
+                                                Style="{StaticResource DangerButtonStyle}"
+                                                Padding="12,5"
+                                                Command="{Binding DeleteSelectedLargeFilesCommand}" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <DataGrid Grid.Row="1"
+                                          ItemsSource="{Binding LargeFiles}"
+                                          AutoGenerateColumns="False"
+                                          IsReadOnly="True"
+                                          HeadersVisibility="Column"
+                                          GridLinesVisibility="Horizontal"
+                                          HorizontalGridLinesBrush="#EEF2F7"
+                                          RowBackground="White"
+                                          AlternatingRowBackground="#F8FAFC"
+                                          BorderBrush="{StaticResource BorderBrushLight}"
+                                          BorderThickness="1"
+                                          CanUserAddRows="False"
+                                          CanUserDeleteRows="False"
+                                          EnableRowVirtualization="True"
+                                          SelectionMode="Single">
+                                    <DataGrid.Columns>
+                                        <DataGridTemplateColumn Header="선택" Width="46">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <CheckBox IsChecked="{Binding IsSelectedForDeletion, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                              HorizontalAlignment="Center"
+                                                              VerticalAlignment="Center" />
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="파일명" Binding="{Binding Name}" Width="1.8*" />
+                                        <DataGridTextColumn Header="용량" Binding="{Binding SizeText}" SortMemberPath="SizeBytes" Width="95">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="HorizontalAlignment" Value="Right" />
+                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                    <Setter Property="Foreground" Value="{StaticResource PrimaryAccentBrush}" />
+                                                    <Setter Property="Padding" Value="0,0,6,0" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="비율" Binding="{Binding PercentageText}" SortMemberPath="PercentageOfFolder" Width="62">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="HorizontalAlignment" Value="Right" />
+                                                    <Setter Property="Padding" Value="0,0,6,0" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="확장자" Binding="{Binding ExtensionDisplay}" Width="68" />
+                                        <DataGridTextColumn Header="수정일" Binding="{Binding LastModifiedDisplay}" Width="118" />
+                                        <DataGridTextColumn Header="상대 위치" Binding="{Binding RelativeFolder}" Width="1.8*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
                         </TabItem>
 
+                        <!-- Tab 2: Progressive 3-Stage Duplicate Files + Original Guard -->
+                        <TabItem Header="{Binding DuplicatesTabHeader}">
+                            <Grid Margin="6">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="8" />
+                                    <RowDefinition Height="215" MinHeight="135" />
+                                </Grid.RowDefinitions>
+
+                                <Grid Grid.Row="0" Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding DuplicateTotalWastedText}"
+                                                   FontWeight="Bold"
+                                                   FontSize="13.5"
+                                                   Foreground="{StaticResource DangerBrush}" />
+                                        <TextBlock Text="{Binding DuplicateStatusMessage}"
+                                                   FontSize="11.5"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{Binding DuplicateStatusMessage}"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="중복 분석 시작"
+                                                Style="{StaticResource PrimaryButtonStyle}"
+                                                Command="{Binding StartDuplicateAnalysisCommand}"
+                                                Margin="0,0,8,0" />
+                                        <Button Content="분석 취소"
+                                                Style="{StaticResource DangerButtonStyle}"
+                                                Command="{Binding CancelDuplicateAnalysisCommand}" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <ProgressBar Grid.Row="1"
+                                             Height="7"
+                                             Minimum="0"
+                                             Maximum="100"
+                                             Value="{Binding DuplicateProgressPercentage, Mode=OneWay}"
+                                             Foreground="{StaticResource PrimaryAccentBrush}"
+                                             Background="#E2E8F0"
+                                             Margin="0,0,0,6" />
+
+                                <!-- All-Files-Selected Warning Banner -->
+                                <Border Grid.Row="2"
+                                        Background="#FEF2F2"
+                                        BorderBrush="#FCA5A5"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10,6"
+                                        Margin="0,0,0,6"
+                                        Visibility="{Binding HasAllFilesSelectedInAnyDuplicateGroup, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="{Binding DuplicateAllSelectedWarningText}"
+                                               Foreground="#B91C1C"
+                                               FontWeight="SemiBold"
+                                               FontSize="12"
+                                               TextWrapping="Wrap" />
+                                </Border>
+
+                                <DataGrid Grid.Row="3"
+                                          ItemsSource="{Binding DuplicateGroups}"
+                                          SelectedItem="{Binding SelectedDuplicateGroup, Mode=TwoWay}"
+                                          AutoGenerateColumns="False"
+                                          IsReadOnly="True"
+                                          HeadersVisibility="Column"
+                                          GridLinesVisibility="Horizontal"
+                                          HorizontalGridLinesBrush="#EEF2F7"
+                                          RowBackground="White"
+                                          AlternatingRowBackground="#F8FAFC"
+                                          BorderBrush="{StaticResource BorderBrushLight}"
+                                          BorderThickness="1"
+                                          CanUserAddRows="False"
+                                          CanUserDeleteRows="False"
+                                          EnableRowVirtualization="True"
+                                          SelectionMode="Single">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="낭비 용량" Binding="{Binding WastedSizeText}" SortMemberPath="WastedBytes" Width="100">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="HorizontalAlignment" Value="Right" />
+                                                    <Setter Property="FontWeight" Value="Bold" />
+                                                    <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                                    <Setter Property="Padding" Value="0,0,6,0" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="단일 용량" Binding="{Binding FileSizeText}" SortMemberPath="FileSizeBytes" Width="90">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="HorizontalAlignment" Value="Right" />
+                                                    <Setter Property="Padding" Value="0,0,6,0" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="파일 수" Binding="{Binding FileCount}" Width="62">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="HorizontalAlignment" Value="Right" />
+                                                    <Setter Property="Padding" Value="0,0,6,0" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="선택" Binding="{Binding SelectedFileCount}" Width="50">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="HorizontalAlignment" Value="Right" />
+                                                    <Setter Property="Padding" Value="0,0,6,0" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="대표 파일명" Binding="{Binding RepresentativeName}" Width="2*" />
+                                        <DataGridTextColumn Header="SHA-256" Binding="{Binding ShortHash}" Width="110" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+
+                                <GridSplitter Grid.Row="4"
+                                              Height="6"
+                                              HorizontalAlignment="Stretch"
+                                              VerticalAlignment="Center"
+                                              Background="Transparent" />
+
+                                <Border Grid.Row="5"
+                                        BorderBrush="{StaticResource BorderBrushLight}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="8">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+
+                                        <Grid Grid.Row="0" Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0"
+                                                       Text="{Binding SelectedDuplicateFilesSummary}"
+                                                       FontWeight="SemiBold"
+                                                       FontSize="12"
+                                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                                       VerticalAlignment="Center" />
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                                <Button Content="중복본만 자동 선택 (원본 1개 유지)"
+                                                        Style="{StaticResource SecondaryButtonStyle}"
+                                                        Padding="9,4"
+                                                        FontSize="11.5"
+                                                        Command="{Binding AutoSelectDuplicateCopiesCommand}"
+                                                        Margin="0,0,6,0" />
+                                                <Button Content="선택 해제"
+                                                        Style="{StaticResource SecondaryButtonStyle}"
+                                                        Padding="9,4"
+                                                        FontSize="11.5"
+                                                        Command="{Binding ClearDuplicateFilesSelectionCommand}"
+                                                        Margin="0,0,6,0" />
+                                                <Button Content="선택 항목 휴지통으로 이동"
+                                                        Style="{StaticResource DangerButtonStyle}"
+                                                        Padding="11,4"
+                                                        FontSize="11.5"
+                                                        Command="{Binding DeleteSelectedDuplicateFilesCommand}" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <DataGrid Grid.Row="1"
+                                                  ItemsSource="{Binding SelectedDuplicateGroup.Files}"
+                                                  AutoGenerateColumns="False"
+                                                  IsReadOnly="True"
+                                                  HeadersVisibility="Column"
+                                                  GridLinesVisibility="Horizontal"
+                                                  HorizontalGridLinesBrush="#EEF2F7"
+                                                  BorderThickness="0"
+                                                  CanUserAddRows="False"
+                                                  CanUserDeleteRows="False">
+                                            <DataGrid.Columns>
+                                                <DataGridTemplateColumn Header="선택" Width="46">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <CheckBox IsChecked="{Binding IsSelectedForDeletion, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                      HorizontalAlignment="Center"
+                                                                      VerticalAlignment="Center" />
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+                                                <DataGridTextColumn Header="파일명" Binding="{Binding Name}" Width="155" />
+                                                <DataGridTextColumn Header="수정일" Binding="{Binding LastModifiedDisplay}" Width="118" />
+                                                <DataGridTextColumn Header="전체 경로" Binding="{Binding FullPath}" Width="*" />
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </TabItem>
+
+                        <!-- Tab 3: Stale (Unused) Files Filter + Safe Recycle Bin Delete -->
+                        <TabItem Header="{Binding StaleFilesTabHeader}">
+                            <Grid Margin="6">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <WrapPanel Grid.Row="0" VerticalAlignment="Center" Margin="0,0,0,6">
+                                    <TextBlock Text="미사용 기간:" VerticalAlignment="Center" Margin="0,0,6,4" Foreground="{StaticResource TextSecondaryBrush}" />
+                                    <ComboBox ItemsSource="{Binding StaleAgePresets}"
+                                              SelectedItem="{Binding SelectedStaleAgePreset, Mode=TwoWay}"
+                                              DisplayMemberPath="Label"
+                                              Width="112"
+                                              Margin="0,0,6,4" />
+                                    <TextBox Text="{Binding CustomStaleAgeDaysText, UpdateSourceTrigger=PropertyChanged}"
+                                             IsEnabled="{Binding IsCustomStaleAgeEnabled}"
+                                             Width="50"
+                                             VerticalContentAlignment="Center"
+                                             ToolTip="사용자 지정 일수"
+                                             Margin="0,0,10,4" />
+
+                                    <TextBlock Text="최소 크기:" VerticalAlignment="Center" Margin="0,0,6,4" Foreground="{StaticResource TextSecondaryBrush}" />
+                                    <ComboBox ItemsSource="{Binding StaleSizePresets}"
+                                              SelectedItem="{Binding SelectedStaleSizePreset, Mode=TwoWay}"
+                                              DisplayMemberPath="Label"
+                                              Width="108"
+                                              Margin="0,0,10,4" />
+
+                                    <TextBlock Text="기준 시각:" VerticalAlignment="Center" Margin="0,0,6,4" Foreground="{StaticResource TextSecondaryBrush}" />
+                                    <ComboBox ItemsSource="{Binding StaleDateBasisOptions}"
+                                              SelectedItem="{Binding SelectedStaleDateBasis, Mode=TwoWay}"
+                                              DisplayMemberPath="Label"
+                                              Width="172"
+                                              Margin="0,0,10,4" />
+
+                                    <CheckBox Content="하위 폴더 포함"
+                                              IsChecked="{Binding StaleIncludeSubdirectories, Mode=TwoWay}"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,10,4" />
+
+                                    <Button Content="필터 적용"
+                                            Style="{StaticResource PrimaryButtonStyle}"
+                                            Padding="12,5"
+                                            Command="{Binding ApplyStaleFilterCommand}"
+                                            Margin="0,0,0,4" />
+                                </WrapPanel>
+
+                                <Grid Grid.Row="1" Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding StaleFilesSummary}"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding SelectedStaleFilesSummary}"
+                                                   FontSize="11.5"
+                                                   Foreground="{StaticResource TextSecondaryBrush}" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="선택 해제"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="10,5"
+                                                Command="{Binding ClearStaleFilesSelectionCommand}"
+                                                Margin="0,0,8,0" />
+                                        <Button Content="선택 항목 휴지통으로 이동"
+                                                Style="{StaticResource DangerButtonStyle}"
+                                                Padding="12,5"
+                                                Command="{Binding DeleteSelectedStaleFilesCommand}" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <DataGrid Grid.Row="2"
+                                          ItemsSource="{Binding StaleFiles}"
+                                          AutoGenerateColumns="False"
+                                          IsReadOnly="True"
+                                          HeadersVisibility="Column"
+                                          GridLinesVisibility="Horizontal"
+                                          HorizontalGridLinesBrush="#EEF2F7"
+                                          RowBackground="White"
+                                          AlternatingRowBackground="#F8FAFC"
+                                          BorderBrush="{StaticResource BorderBrushLight}"
+                                          BorderThickness="1"
+                                          CanUserAddRows="False"
+                                          CanUserDeleteRows="False"
+                                          EnableRowVirtualization="True"
+                                          SelectionMode="Single">
+                                    <DataGrid.Columns>
+                                        <DataGridTemplateColumn Header="선택" Width="46">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <CheckBox IsChecked="{Binding IsSelectedForDeletion, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                              HorizontalAlignment="Center"
+                                                              VerticalAlignment="Center" />
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="파일명" Binding="{Binding Name}" Width="1.5*" />
+                                        <DataGridTextColumn Header="용량" Binding="{Binding SizeText}" SortMemberPath="SizeBytes" Width="92">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="HorizontalAlignment" Value="Right" />
+                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                    <Setter Property="Foreground" Value="{StaticResource PrimaryAccentBrush}" />
+                                                    <Setter Property="Padding" Value="0,0,6,0" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="미사용 일수" Binding="{Binding InactiveDaysText}" SortMemberPath="InactiveDays" Width="82">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="HorizontalAlignment" Value="Right" />
+                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                    <Setter Property="Foreground" Value="{StaticResource ProtectedBadgeFgBrush}" />
+                                                    <Setter Property="Padding" Value="0,0,6,0" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="기준 시각" Binding="{Binding ReferenceTimestampDisplay}" Width="118" />
+                                        <DataGridTextColumn Header="확장자" Binding="{Binding ExtensionDisplay}" Width="66" />
+                                        <DataGridTextColumn Header="전체 경로" Binding="{Binding FullPath}" Width="1.9*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+                        </TabItem>
+
+                        <!-- Tab 4: Offline Catalog Search -->
+                        <TabItem Header="{Binding OfflineSearchTabHeader}">
+                            <Grid Margin="6">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <WrapPanel Grid.Row="0" VerticalAlignment="Center" Margin="0,0,0,6">
+                                    <TextBlock Text="파일명:" VerticalAlignment="Center" Margin="0,0,6,4" Foreground="{StaticResource TextSecondaryBrush}" />
+                                    <TextBox Text="{Binding CatalogSearchName, UpdateSourceTrigger=PropertyChanged}"
+                                             Width="180"
+                                             Padding="6,4"
+                                             Margin="0,0,10,4" />
+
+                                    <TextBlock Text="확장자:" VerticalAlignment="Center" Margin="0,0,6,4" Foreground="{StaticResource TextSecondaryBrush}" />
+                                    <TextBox Text="{Binding CatalogSearchExtension, UpdateSourceTrigger=PropertyChanged}"
+                                             Width="85"
+                                             Padding="6,4"
+                                             ToolTip="예: .mp4 또는 zip"
+                                             Margin="0,0,10,4" />
+
+                                    <CheckBox Content="선택 스냅샷만 검색"
+                                              IsChecked="{Binding SearchSelectedSnapshotOnly, Mode=TwoWay}"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,10,4" />
+
+                                    <Button Content="오프라인 검색"
+                                            Style="{StaticResource PrimaryButtonStyle}"
+                                            Padding="12,5"
+                                            Command="{Binding SearchCatalogCommand}"
+                                            Margin="0,0,0,4" />
+                                </WrapPanel>
+
+                                <TextBlock Grid.Row="1"
+                                           Text="{Binding CatalogSearchSummary}"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           Margin="0,0,0,6" />
+
+                                <DataGrid Grid.Row="2"
+                                          ItemsSource="{Binding CatalogSearchResults}"
+                                          AutoGenerateColumns="False"
+                                          IsReadOnly="True"
+                                          HeadersVisibility="Column"
+                                          GridLinesVisibility="Horizontal"
+                                          HorizontalGridLinesBrush="#EEF2F7"
+                                          RowBackground="White"
+                                          AlternatingRowBackground="#F8FAFC"
+                                          BorderBrush="{StaticResource BorderBrushLight}"
+                                          BorderThickness="1"
+                                          CanUserAddRows="False"
+                                          CanUserDeleteRows="False"
+                                          EnableRowVirtualization="True"
+                                          SelectionMode="Single">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="파일명" Binding="{Binding Name}" Width="1.5*" />
+                                        <DataGridTextColumn Header="용량" Binding="{Binding SizeText}" SortMemberPath="SizeBytes" Width="95">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="HorizontalAlignment" Value="Right" />
+                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                    <Setter Property="Foreground" Value="{StaticResource PrimaryAccentBrush}" />
+                                                    <Setter Property="Padding" Value="0,0,6,0" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="확장자" Binding="{Binding ExtensionDisplay}" Width="68" />
+                                        <DataGridTextColumn Header="수정일" Binding="{Binding LastWriteDisplay}" Width="120" />
+                                        <DataGridTextColumn Header="접근일" Binding="{Binding LastAccessDisplay}" Width="120" />
+                                        <DataGridTextColumn Header="전체 경로" Binding="{Binding FullPath}" Width="2*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+                        </TabItem>
+
+                        <!-- Tab 5: Deletion History Audit Logs -->
+                        <TabItem Header="{Binding DeletionLogsTabHeader}">
+                            <Grid Margin="6">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <Grid Grid.Row="0" Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Text="{Binding DeletionLogsSummary}"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                               VerticalAlignment="Center" />
+                                    <Button Grid.Column="1"
+                                            Content="이력 새로고침"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Padding="10,4"
+                                            Command="{Binding RefreshDeletionLogsCommand}" />
+                                </Grid>
+
+                                <DataGrid Grid.Row="1"
+                                          ItemsSource="{Binding DeletionLogs}"
+                                          AutoGenerateColumns="False"
+                                          IsReadOnly="True"
+                                          HeadersVisibility="Column"
+                                          GridLinesVisibility="Horizontal"
+                                          HorizontalGridLinesBrush="#EEF2F7"
+                                          RowBackground="White"
+                                          AlternatingRowBackground="#F8FAFC"
+                                          BorderBrush="{StaticResource BorderBrushLight}"
+                                          BorderThickness="1"
+                                          CanUserAddRows="False"
+                                          CanUserDeleteRows="False"
+                                          EnableRowVirtualization="True"
+                                          SelectionMode="Single">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="일시" Binding="{Binding DeletedAtDisplay}" Width="135" />
+                                        <DataGridTextColumn Header="상태" Binding="{Binding StatusDisplay}" Width="105" />
+                                        <DataGridTextColumn Header="용량" Binding="{Binding SizeText}" SortMemberPath="SizeBytes" Width="90">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="HorizontalAlignment" Value="Right" />
+                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                    <Setter Property="Foreground" Value="{StaticResource PrimaryAccentBrush}" />
+                                                    <Setter Property="Padding" Value="0,0,6,0" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="볼륨 SN" Binding="{Binding VolumeSerialNumberDisplay}" Width="92" />
+                                        <DataGridTextColumn Header="경로" Binding="{Binding FullPath}" Width="2*" />
+                                        <DataGridTextColumn Header="사유" Binding="{Binding Reason}" Width="1.6*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+                        </TabItem>
+
+                        <!-- Tab 6: Warnings & Skipped Errors -->
                         <TabItem Header="{Binding WarningsTabHeader}">
                             <DataGrid ItemsSource="{Binding Warnings}"
                                       AutoGenerateColumns="False"
@@ -487,6 +1237,6 @@
                    Margin="2,8,2,0"
                    FontSize="11.5"
                    Foreground="{StaticResource TextMutedBrush}"
-                   Text="StorageAtlas Phase 1 — 완전 읽기 전용 스캔 엔진 · ReparsePoint(심볼릭 링크/정션) 자동 스킵 · 접근 오류 자동 수집" />
+                   Text="StorageAtlas Phase 3 — 영구 삭제 금지(Windows 휴지통 전용) · 관리자 권한 포함 보호 경로 차단 · SQLite 삭제 이력 감사 로그" />
     </Grid>
 </Window>

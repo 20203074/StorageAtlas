@@ -1,4 +1,6 @@
+using System.IO;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using StorageAtlas.Application.Services;
 using StorageAtlas.Desktop.ViewModels;
 using StorageAtlas.Domain.Models;
@@ -37,6 +39,67 @@ public sealed class ArchitectureBoundaryTests
     }
 
     [Fact]
+    public void DesktopAssembly_DoesNotDirectlyReferenceSqlite()
+    {
+        Assembly desktopAssembly = typeof(MainViewModel).Assembly;
+        AssemblyName[] references = desktopAssembly.GetReferencedAssemblies();
+
+        Assert.DoesNotContain(
+            references,
+            r => r.Name is not null && r.Name.StartsWith("Microsoft.Data.Sqlite", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void ProductionSourceCode_ContainsZeroPermanentDeleteCalls()
+    {
+        string srcRoot = FindRepositorySrcDirectory();
+        var forbiddenDeleteRegex = new Regex(@"\b(File|Directory)\.Delete\s*\(", RegexOptions.Compiled);
+
+        var violations = new List<string>();
+        foreach (string csFile in Directory.EnumerateFiles(srcRoot, "*.cs", SearchOption.AllDirectories))
+        {
+            if (IsBuildArtifactPath(csFile))
+            {
+                continue;
+            }
+
+            string content = File.ReadAllText(csFile);
+            if (forbiddenDeleteRegex.IsMatch(content))
+            {
+                violations.Add(Path.GetRelativePath(srcRoot, csFile));
+            }
+        }
+
+        Assert.Empty(violations);
+    }
+
+    [Fact]
+    public void DesktopSourceCode_ContainsZeroDirectFileSystemOrSqliteCalls()
+    {
+        string desktopSrcRoot = Path.Combine(FindRepositorySrcDirectory(), "StorageAtlas.Desktop");
+        var forbiddenDesktopRegex = new Regex(
+            @"(using\s+System\.IO\b|using\s+Microsoft\.Data\.Sqlite\b|\bSqliteConnection\b|\bDirectory\.(Get|Enumerate|Create|Delete|Exists)\b|\bFile\.(Read|Write|Create|Delete|Move|Copy|Exists|Open)\b|\bnew\s+(FileInfo|DirectoryInfo|DriveInfo|FileStream)\b)",
+            RegexOptions.Compiled);
+
+        var violations = new List<string>();
+        foreach (string csFile in Directory.EnumerateFiles(desktopSrcRoot, "*.cs", SearchOption.AllDirectories))
+        {
+            if (IsBuildArtifactPath(csFile))
+            {
+                continue;
+            }
+
+            string content = File.ReadAllText(csFile);
+            if (forbiddenDesktopRegex.IsMatch(content))
+            {
+                violations.Add(Path.GetRelativePath(desktopSrcRoot, csFile));
+            }
+        }
+
+        Assert.Empty(violations);
+    }
+
+    [Fact]
     public void ApplicationAssembly_DoesNotReferenceInfrastructureOrUiAssemblies()
     {
         Assembly appAssembly = typeof(StorageScanService).Assembly;
@@ -49,6 +112,9 @@ public sealed class ArchitectureBoundaryTests
         Assert.DoesNotContain(
             references,
             r => string.Equals(r.Name, "StorageAtlas.Desktop", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(
+            references,
+            r => r.Name is not null && r.Name.StartsWith("Microsoft.Data.Sqlite", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -114,6 +180,27 @@ public sealed class ArchitectureBoundaryTests
             || assemblyName.StartsWith("PresentationCore", StringComparison.OrdinalIgnoreCase)
             || assemblyName.StartsWith("WindowsBase", StringComparison.OrdinalIgnoreCase);
     }
+
+    private static string FindRepositorySrcDirectory()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            string candidate = Path.Combine(dir.FullName, "src");
+            if (Directory.Exists(candidate) && File.Exists(Path.Combine(dir.FullName, "StorageAtlas.sln")))
+            {
+                return candidate;
+            }
+
+            dir = dir.Parent;
+        }
+
+        throw new DirectoryNotFoundException("Could not locate StorageAtlas repository 'src' directory.");
+    }
+
+    private static bool IsBuildArtifactPath(string filePath) =>
+        filePath.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase)
+        || filePath.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase);
 
     private sealed class FakeScanService(VolumeInfo volume, ScanResult result) : IStorageScanService
     {

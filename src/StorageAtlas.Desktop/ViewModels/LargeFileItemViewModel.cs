@@ -3,11 +3,15 @@ using StorageAtlas.Domain.Formatting;
 
 namespace StorageAtlas.Desktop.ViewModels;
 
-public sealed class LargeFileItemViewModel
+public sealed class LargeFileItemViewModel : ObservableObject
 {
-    public LargeFileItemViewModel(LargeFileEntry entry)
+    private readonly Action? _onSelectionChanged;
+    private bool _isSelectedForDeletion;
+
+    public LargeFileItemViewModel(LargeFileEntry entry, Action? onSelectionChanged = null)
     {
         ArgumentNullException.ThrowIfNull(entry);
+        _onSelectionChanged = onSelectionChanged;
 
         Name = entry.File.Name;
         FullPath = entry.File.FullPath;
@@ -33,4 +37,16 @@ public sealed class LargeFileItemViewModel
     public string PercentageText { get; }
     public string LastModifiedDisplay { get; }
     public bool IsProtected { get; }
+
+    public bool IsSelectedForDeletion
+    {
+        get => _isSelectedForDeletion;
+        set
+        {
+            if (SetProperty(ref _isSelectedForDeletion, value))
+            {
+                _onSelectionChanged?.Invoke();
+            }
+        }
+    }
 }

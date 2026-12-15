@@ -68,6 +68,20 @@ public sealed class ProtectedPathPolicy : IProtectedPathPolicy
             trimmed = trimmed[4..];
         }
 
+        // Resolve relative segments ("..", ".") lexically when path has a rooted drive prefix
+        if (trimmed.Length >= 2 && char.IsLetter(trimmed[0]) && trimmed[1] == ':')
+        {
+            try
+            {
+                string canonicalTarget = trimmed.Length == 2 ? trimmed + @"\" : trimmed;
+                trimmed = Path.GetFullPath(canonicalTarget);
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                // Fall back to lexical trimmed string on malformed paths.
+            }
+        }
+
         if (trimmed.Length == 2 && char.IsLetter(trimmed[0]) && trimmed[1] == ':')
         {
             return trimmed + @"\";

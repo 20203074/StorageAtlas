@@ -11,4 +11,12 @@ public interface IStorageAnalysisService
         FileNode folderNode,
         int maxCount = 200,
         bool includeSubdirectories = true);
+
+    Task<StaleFilesResult> FindStaleFilesAsync(
+        FileNode folderNode,
+        StaleFileCriteria criteria,
+        IProgress<int>? progress = null,
+        CancellationToken cancellationToken = default);
+
+    FileNode RemoveDeletedPaths(FileNode rootNode, IReadOnlySet<string> deletedPaths);
 }

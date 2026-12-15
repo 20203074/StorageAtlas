@@ -64,6 +64,7 @@ public sealed class FileSystemScanner : IFileSystemScanner
         VolumeInfo? volumeInfo = _driveInfoProvider?.GetVolumeForPath(normalizedRoot);
 
         DateTime rootLastModifiedUtc = TryGetDirectoryLastWriteTimeUtc(normalizedRoot);
+        DateTime rootLastAccessedUtc = TryGetDirectoryLastAccessTimeUtc(normalizedRoot, rootLastModifiedUtc);
         string rootName = ExtractDisplayName(normalizedRoot);
         bool rootIsProtected = _protectedPathPolicy.IsProtected(normalizedRoot);
 
@@ -82,7 +83,8 @@ public sealed class FileSystemScanner : IFileSystemScanner
                 lastModifiedUtc: rootLastModifiedUtc,
                 extension: null,
                 isProtected: rootIsProtected,
-                children: Array.Empty<FileNode>());
+                children: Array.Empty<FileNode>(),
+                lastAccessedUtc: rootLastAccessedUtc);
 
             context.ReportProgress(normalizedRoot, force: true);
             stopwatch.Stop();
@@ -105,6 +107,7 @@ public sealed class FileSystemScanner : IFileSystemScanner
             name: rootName,
             fullPath: normalizedRoot,
             lastModifiedUtc: rootLastModifiedUtc,
+            lastAccessedUtc: rootLastAccessedUtc,
             isProtected: rootIsProtected);
 
         // Explicit heap stack prevents StackOverflowException on deeply nested directory trees.
@@ -180,7 +183,8 @@ public sealed class FileSystemScanner : IFileSystemScanner
                     IsDirectory: entry.IsDirectory,
                     Attributes: entry.Attributes,
                     Length: entry.IsDirectory ? 0L : Math.Max(0L, entry.Length),
-                    LastModifiedUtc: entry.LastWriteTimeUtc.UtcDateTime),
+                    LastModifiedUtc: entry.LastWriteTimeUtc.UtcDateTime,
+                    LastAccessedUtc: entry.LastAccessTimeUtc.UtcDateTime),
                 enumerationOptions);
 
             enumerator = enumerable.GetEnumerator();
@@ -239,6 +243,7 @@ public sealed class FileSystemScanner : IFileSystemScanner
                         name: entry.Name,
                         fullPath: entry.FullPath,
                         lastModifiedUtc: entry.LastModifiedUtc,
+                        lastAccessedUtc: entry.LastAccessedUtc,
                         isProtected: _protectedPathPolicy.IsProtected(entry.FullPath)));
                 }
                 else
@@ -257,7 +262,8 @@ public sealed class FileSystemScanner : IFileSystemScanner
                         lastModifiedUtc: entry.LastModifiedUtc,
                         extension: extension,
                         isProtected: _protectedPathPolicy.IsProtected(entry.FullPath),
-                        children: Array.Empty<FileNode>()));
+                        children: Array.Empty<FileNode>(),
+                        lastAccessedUtc: entry.LastAccessedUtc));
 
                     directory.DirectFilesSizeBytes += fileSize;
                     context.ScannedFilesCount++;
@@ -310,7 +316,8 @@ public sealed class FileSystemScanner : IFileSystemScanner
             lastModifiedUtc: current.LastModifiedUtc,
             extension: null,
             isProtected: current.IsProtected,
-            children: children);
+            children: children,
+            lastAccessedUtc: current.LastAccessedUtc);
     }
 
     private static int CompareNodesBySizeDescending(FileNode left, FileNode right)
@@ -352,6 +359,18 @@ public sealed class FileSystemScanner : IFileSystemScanner
         catch (Exception ex) when (IsSkippableException(ex))
         {
             return DateTime.MinValue;
+        }
+    }
+
+    private static DateTime TryGetDirectoryLastAccessTimeUtc(string path, DateTime fallback)
+    {
+        try
+        {
+            return Directory.GetLastAccessTimeUtc(path);
+        }
+        catch (Exception ex) when (IsSkippableException(ex))
+        {
+            return fallback;
         }
     }
 
@@ -431,21 +450,29 @@ public sealed class FileSystemScanner : IFileSystemScanner
         bool IsDirectory,
         FileAttributes Attributes,
         long Length,
-        DateTime LastModifiedUtc);
+        DateTime LastModifiedUtc,
+        DateTime LastAccessedUtc);
 
     private sealed class MutableDirectoryNode
     {
-        public MutableDirectoryNode(string name, string fullPath, DateTime lastModifiedUtc, bool isProtected)
+        public MutableDirectoryNode(
+            string name,
+            string fullPath,
+            DateTime lastModifiedUtc,
+            DateTime lastAccessedUtc,
+            bool isProtected)
         {
             Name = name;
             FullPath = fullPath;
             LastModifiedUtc = lastModifiedUtc;
+            LastAccessedUtc = lastAccessedUtc;
             IsProtected = isProtected;
         }
 
         public string Name { get; }
         public string FullPath { get; }
         public DateTime LastModifiedUtc { get; }
+        public DateTime LastAccessedUtc { get; }
         public bool IsProtected { get; }
         public bool Expanded { get; set; }
         public long DirectFilesSizeBytes { get; set; }

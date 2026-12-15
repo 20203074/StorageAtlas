@@ -16,7 +16,8 @@ public sealed class FileNode
         DateTime lastModifiedUtc,
         string? extension,
         bool isProtected,
-        IReadOnlyList<FileNode>? children = null)
+        IReadOnlyList<FileNode>? children = null,
+        DateTime? lastAccessedUtc = null)
     {
         Name = name;
         FullPath = fullPath;
@@ -26,6 +27,7 @@ public sealed class FileNode
         FileCount = fileCount;
         DirectoryCount = directoryCount;
         LastModifiedUtc = lastModifiedUtc;
+        LastAccessedUtc = lastAccessedUtc ?? lastModifiedUtc;
         Extension = extension;
         IsProtected = isProtected;
         Children = children ?? Array.Empty<FileNode>();
@@ -56,6 +58,7 @@ public sealed class FileNode
     public long DirectoryCount { get; }
 
     public DateTime LastModifiedUtc { get; }
+    public DateTime LastAccessedUtc { get; }
     public string? Extension { get; }
     public bool IsProtected { get; }
 

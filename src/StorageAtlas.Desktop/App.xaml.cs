@@ -2,10 +2,15 @@ using System.Windows;
 using Microsoft.Win32;
 using StorageAtlas.Application.Services;
 using StorageAtlas.Desktop.ViewModels;
+using StorageAtlas.Desktop.Views;
 using StorageAtlas.Domain.Interfaces;
 using StorageAtlas.Domain.Policies;
+using StorageAtlas.Infrastructure.Catalog;
+using StorageAtlas.Infrastructure.Deletion;
 using StorageAtlas.Infrastructure.Drives;
+using StorageAtlas.Infrastructure.Hashing;
 using StorageAtlas.Infrastructure.Scanning;
+using StorageAtlas.Infrastructure.Security;
 
 namespace StorageAtlas.Desktop;
 
@@ -20,15 +25,39 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
 
+        SqliteCatalogOptions catalogOptions = SqliteCatalogOptions.CreateDefault();
         IProtectedPathPolicy protectedPathPolicy = new ProtectedPathPolicy();
         IDriveInfoProvider driveInfoProvider = new WindowsDriveInfoProvider();
         IFileSystemScanner fileSystemScanner = new FileSystemScanner(protectedPathPolicy, driveInfoProvider);
+        ICatalogRepository catalogRepository = new SqliteCatalogRepository(catalogOptions, protectedPathPolicy);
+        IDeletionLogRepository deletionLogRepository = new SqliteDeletionLogRepository(catalogOptions);
+        IFileHashProvider fileHashProvider = new Sha256FileHashProvider();
+        IFileDeleter fileDeleter = new WindowsRecycleBinDeleter(protectedPathPolicy);
+        IPrivilegeService privilegeService = new WindowsPrivilegeService();
 
         IStorageScanService scanService = new StorageScanService(driveInfoProvider, fileSystemScanner);
         IStorageAnalysisService analysisService = new StorageAnalysisService();
+        IStorageCatalogService catalogService = new StorageCatalogService(catalogRepository, driveInfoProvider);
+        IDuplicateDetectionService duplicateDetectionService = new DuplicateDetectionService(fileHashProvider);
+        IStorageCleanupService cleanupService = new StorageCleanupService(
+            fileDeleter,
+            protectedPathPolicy,
+            deletionLogRepository,
+            driveInfoProvider);
 
-        _mainViewModel = new MainViewModel(scanService, analysisService, PickFolderPath);
+        _mainViewModel = new MainViewModel(
+            scanService,
+            analysisService,
+            PickFolderPath,
+            catalogService,
+            duplicateDetectionService,
+            cleanupService,
+            privilegeService,
+            ShowDeleteConfirmationDialog,
+            Shutdown);
+
         _mainViewModel.LoadDrives();
+        _ = _mainViewModel.InitializeCatalogAsync();
 
         var mainWindow = new MainWindow
         {
@@ -41,7 +70,7 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        _mainViewModel?.CancelScan();
+        _mainViewModel?.CancelAllOperations();
         base.OnExit(e);
     }
 
@@ -49,10 +78,20 @@ public partial class App : System.Windows.Application
     {
         var dialog = new OpenFolderDialog
         {
-            Title = "스캔할 폴더 선택 (읽기 전용)",
+            Title = "스캔할 폴더 선택",
             Multiselect = false
         };
 
         return dialog.ShowDialog() == true ? dialog.FolderName : null;
+    }
+
+    private bool ShowDeleteConfirmationDialog(DeleteConfirmationViewModel confirmationViewModel)
+    {
+        var dialog = new DeleteConfirmationDialog(confirmationViewModel)
+        {
+            Owner = MainWindow
+        };
+
+        return dialog.ShowDialog() == true;
     }
 }
