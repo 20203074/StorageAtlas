@@ -8,6 +8,7 @@ public sealed class ScanWarningItemViewModel
     {
         ArgumentNullException.ThrowIfNull(warning);
 
+        Reason = warning.Reason;
         ReasonDisplay = warning.Reason switch
         {
             ScanSkipReason.AccessDenied => "접근 거부",
@@ -22,6 +23,7 @@ public sealed class ScanWarningItemViewModel
         TimestampDisplay = warning.TimestampUtc.ToLocalTime().ToString("HH:mm:ss");
     }
 
+    public ScanSkipReason Reason { get; }
     public string ReasonDisplay { get; }
     public string Path { get; }
     public string Message { get; }

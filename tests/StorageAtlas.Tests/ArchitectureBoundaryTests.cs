@@ -78,7 +78,7 @@ public sealed class ArchitectureBoundaryTests
     {
         string desktopSrcRoot = Path.Combine(FindRepositorySrcDirectory(), "StorageAtlas.Desktop");
         var forbiddenDesktopRegex = new Regex(
-            @"(using\s+System\.IO\b|using\s+Microsoft\.Data\.Sqlite\b|\bSqliteConnection\b|\bDirectory\.(Get|Enumerate|Create|Delete|Exists)\b|\bFile\.(Read|Write|Create|Delete|Move|Copy|Exists|Open)\b|\bnew\s+(FileInfo|DirectoryInfo|DriveInfo|FileStream)\b)",
+            @"(using\s+System\.IO\b|using\s+Microsoft\.Data\.Sqlite\b|\bSqliteConnection\b|\bProcess\.Start\s*\(|\bDirectory\.(Get|Enumerate|Create|Delete|Exists)\b|\bFile\.(Read|Write|Create|Delete|Move|Copy|Exists|Open)\b|\bnew\s+(FileInfo|DirectoryInfo|DriveInfo|FileStream)\b)",
             RegexOptions.Compiled);
 
         var violations = new List<string>();
@@ -93,6 +93,29 @@ public sealed class ArchitectureBoundaryTests
             if (forbiddenDesktopRegex.IsMatch(content))
             {
                 violations.Add(Path.GetRelativePath(desktopSrcRoot, csFile));
+            }
+        }
+
+        Assert.Empty(violations);
+    }
+
+    [Fact]
+    public void DesktopXaml_DoesNotUseBrokenTabItemRelativeSourceAncestorBinding()
+    {
+        string desktopSrcRoot = Path.Combine(FindRepositorySrcDirectory(), "StorageAtlas.Desktop");
+        var violations = new List<string>();
+
+        foreach (string xamlFile in Directory.EnumerateFiles(desktopSrcRoot, "*.xaml", SearchOption.AllDirectories))
+        {
+            if (IsBuildArtifactPath(xamlFile))
+            {
+                continue;
+            }
+
+            string content = File.ReadAllText(xamlFile);
+            if (content.Contains("AncestorType=TabItem", StringComparison.Ordinal))
+            {
+                violations.Add(Path.GetRelativePath(desktopSrcRoot, xamlFile));
             }
         }
 

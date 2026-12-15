@@ -37,7 +37,9 @@ public sealed record DuplicateAnalysisProgress(
     string CurrentPath,
     int DuplicateGroupsFound,
     long TotalWastedBytes,
-    int SkippedErrorCount)
+    int SkippedErrorCount,
+    long CacheHitCount = 0,
+    long ExcludedProtectedFileCount = 0)
 {
     public double Percentage =>
         TotalCount > 0
@@ -55,7 +57,9 @@ public sealed class DuplicateAnalysisResult
         long stage3HashedFileCount,
         int skippedErrorCount,
         IReadOnlyList<ScanWarning> warnings,
-        TimeSpan duration)
+        TimeSpan duration,
+        long cacheHitCount = 0,
+        long excludedProtectedFileCount = 0)
     {
         Groups = groups;
         EvaluatedFileCount = evaluatedFileCount;
@@ -65,6 +69,8 @@ public sealed class DuplicateAnalysisResult
         SkippedErrorCount = skippedErrorCount;
         Warnings = warnings;
         Duration = duration;
+        CacheHitCount = cacheHitCount;
+        ExcludedProtectedFileCount = excludedProtectedFileCount;
 
         long totalWasted = 0;
         long totalFiles = 0;
@@ -88,4 +94,6 @@ public sealed class DuplicateAnalysisResult
     public int SkippedErrorCount { get; }
     public IReadOnlyList<ScanWarning> Warnings { get; }
     public TimeSpan Duration { get; }
+    public long CacheHitCount { get; }
+    public long ExcludedProtectedFileCount { get; }
 }

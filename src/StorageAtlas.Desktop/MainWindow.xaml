@@ -4,8 +4,9 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="clr-namespace:StorageAtlas.Desktop.ViewModels"
+        xmlns:controls="clr-namespace:StorageAtlas.Desktop.Controls"
         mc:Ignorable="d"
-        Title="StorageAtlas — 오프라인 카탈로그 &amp; 안전 정리 도구 (Phase 3)"
+        Title="StorageAtlas — 오프라인 카탈로그 &amp; 안전 정리 도구 (Phase 5)"
         Height="860"
         Width="1480"
         MinHeight="640"
@@ -526,6 +527,13 @@
                               BorderThickness="1"
                               VirtualizingStackPanel.IsVirtualizing="True"
                               VirtualizingStackPanel.VirtualizationMode="Recycling">
+                        <TreeView.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="탐색기에서 열기"
+                                          Command="{Binding OpenInExplorerCommand}"
+                                          CommandParameter="{Binding SelectedFolder}" />
+                            </ContextMenu>
+                        </TreeView.ContextMenu>
                         <TreeView.ItemContainerStyle>
                             <Style TargetType="TreeViewItem">
                                 <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
@@ -653,23 +661,42 @@
                                     </Grid.ColumnDefinitions>
 
                                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding SelectedLargeFilesSummary}"
-                                                   FontWeight="SemiBold"
-                                                   Foreground="{StaticResource TextSecondaryBrush}"
-                                                   VerticalAlignment="Center" />
-                                        <TextBlock Text="{Binding OfflineDeletionBlockedHint}"
-                                                   Foreground="#4338CA"
-                                                   FontSize="11.5"
-                                                   Margin="12,0,0,0"
-                                                   VerticalAlignment="Center" />
-                                    </StackPanel>
-
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <Button Content="전체 선택"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="10,5"
+                                                Command="{Binding SelectAllLargeFilesCommand}"
+                                                ToolTip="현재 대용량 파일 목록 전체 선택"
+                                                Margin="0,0,6,0" />
                                         <Button Content="선택 해제"
                                                 Style="{StaticResource SecondaryButtonStyle}"
                                                 Padding="10,5"
                                                 Command="{Binding ClearLargeFilesSelectionCommand}"
-                                                Margin="0,0,8,0" />
+                                                Margin="0,0,6,0" />
+                                        <Button Content="탐색기에서 열기"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="10,5"
+                                                Command="{Binding OpenInExplorerCommand}"
+                                                CommandParameter="{Binding SelectedLargeFile}"
+                                                Margin="0,0,10,0" />
+                                        <TextBlock Text="{Binding OfflineDeletionBlockedHint}"
+                                                   Foreground="#4338CA"
+                                                   FontSize="11.5"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Background="{StaticResource SubtleSurfaceBrush}"
+                                                BorderBrush="{StaticResource BorderBrushLight}"
+                                                BorderThickness="1"
+                                                CornerRadius="6"
+                                                Padding="10,4"
+                                                Margin="0,0,8,0"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding SelectedLargeFilesSummary}"
+                                                       FontWeight="SemiBold"
+                                                       FontSize="12"
+                                                       Foreground="{StaticResource TextPrimaryBrush}" />
+                                        </Border>
                                         <Button Content="선택 항목 휴지통으로 이동"
                                                 Style="{StaticResource DangerButtonStyle}"
                                                 Padding="12,5"
@@ -679,6 +706,7 @@
 
                                 <DataGrid Grid.Row="1"
                                           ItemsSource="{Binding LargeFiles}"
+                                          SelectedItem="{Binding SelectedLargeFile, Mode=TwoWay}"
                                           AutoGenerateColumns="False"
                                           IsReadOnly="True"
                                           HeadersVisibility="Column"
@@ -692,8 +720,24 @@
                                           CanUserDeleteRows="False"
                                           EnableRowVirtualization="True"
                                           SelectionMode="Single">
+                                    <DataGrid.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="탐색기에서 열기"
+                                                      Command="{Binding OpenInExplorerCommand}"
+                                                      CommandParameter="{Binding SelectedLargeFile}" />
+                                        </ContextMenu>
+                                    </DataGrid.ContextMenu>
                                     <DataGrid.Columns>
-                                        <DataGridTemplateColumn Header="선택" Width="46">
+                                        <DataGridTemplateColumn Width="48">
+                                            <DataGridTemplateColumn.HeaderTemplate>
+                                                <DataTemplate>
+                                                    <CheckBox IsChecked="{Binding DataContext.AreAllLargeFilesSelected, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"
+                                                              IsEnabled="{Binding DataContext.HasLargeFiles, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                              ToolTip="현재 목록 전체 선택 / 해제"
+                                                              HorizontalAlignment="Center"
+                                                              VerticalAlignment="Center" />
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.HeaderTemplate>
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <CheckBox IsChecked="{Binding IsSelectedForDeletion, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
@@ -724,6 +768,569 @@
                                         <DataGridTextColumn Header="확장자" Binding="{Binding ExtensionDisplay}" Width="68" />
                                         <DataGridTextColumn Header="수정일" Binding="{Binding LastModifiedDisplay}" Width="118" />
                                         <DataGridTextColumn Header="상대 위치" Binding="{Binding RelativeFolder}" Width="1.8*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+                        </TabItem>
+
+                        <!-- Tab 2: Extension & Category Statistics (Clean Chart + Standalone Window Launch) -->
+                        <TabItem Header="{Binding ExtensionStatsTabHeader}">
+                            <Grid Margin="6">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" MinHeight="180" />
+                                </Grid.RowDefinitions>
+
+                                <!-- Top Summary, Open in New Window, Include Subdirectories -->
+                                <Grid Grid.Row="0" Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <TextBlock Grid.Column="0"
+                                               Text="{Binding ExtensionStatsSummary}"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding ExtensionStatsSummary}"
+                                               VerticalAlignment="Center" />
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="새 창에서 파일 보기"
+                                                Style="{StaticResource PrimaryButtonStyle}"
+                                                Padding="10,4"
+                                                FontSize="11.5"
+                                                Command="{Binding OpenExtensionFilesWindowCommand}"
+                                                ToolTip="선택한 카테고리/확장자의 파일 목록을 별도 창에서 엽니다 (카테고리 카드 클릭 또는 확장자 행 더블클릭 가능)"
+                                                Margin="0,0,8,0" />
+                                        <Button Content="필터 해제"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="9,4"
+                                                FontSize="11.5"
+                                                Command="{Binding ClearCategoryFilterCommand}"
+                                                Visibility="{Binding HasExtensionCategoryFilter, Converter={StaticResource BoolToVis}}"
+                                                Margin="0,0,10,0" />
+                                        <CheckBox Content="하위 폴더 포함"
+                                                  IsChecked="{Binding ExtensionStatsIncludeSubdirectories, Mode=TwoWay}"
+                                                  VerticalAlignment="Center"
+                                                  Foreground="{StaticResource TextSecondaryBrush}" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Stacked Proportional Bar + Color Legend -->
+                                <Border Grid.Row="1"
+                                        Background="{StaticResource SubtleSurfaceBrush}"
+                                        BorderBrush="{StaticResource BorderBrushLight}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10,8"
+                                        Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <Border Height="22"
+                                                CornerRadius="5"
+                                                Background="#E2E8F0"
+                                                ClipToBounds="True">
+                                            <ItemsControl ItemsSource="{Binding ExtensionCategories}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <controls:ProportionalBarPanel />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemContainerStyle>
+                                                    <Style TargetType="ContentPresenter">
+                                                        <Setter Property="controls:ProportionalBarPanel.Weight" Value="{Binding Percentage}" />
+                                                    </Style>
+                                                </ItemsControl.ItemContainerStyle>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type vm:CategoryStatItemViewModel}">
+                                                        <Button Command="{Binding DataContext.ToggleCategoryFilterCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                CommandParameter="{Binding}"
+                                                                ToolTip="{Binding ToolTipText}"
+                                                                Cursor="Hand"
+                                                                BorderThickness="0"
+                                                                Padding="0">
+                                                            <Button.Template>
+                                                                <ControlTemplate TargetType="Button">
+                                                                    <Border x:Name="SegmentBorder"
+                                                                            Background="{Binding ColorHex}"
+                                                                            BorderBrush="White"
+                                                                            BorderThickness="0,0,1,0" />
+                                                                    <ControlTemplate.Triggers>
+                                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                            <Setter TargetName="SegmentBorder" Property="Opacity" Value="0.82" />
+                                                                        </Trigger>
+                                                                        <DataTrigger Binding="{Binding IsSelectedFilter}" Value="True">
+                                                                            <Setter TargetName="SegmentBorder" Property="BorderBrush" Value="#0F172A" />
+                                                                            <Setter TargetName="SegmentBorder" Property="BorderThickness" Value="0,0,0,3" />
+                                                                        </DataTrigger>
+                                                                    </ControlTemplate.Triggers>
+                                                                </ControlTemplate>
+                                                            </Button.Template>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </Border>
+
+                                        <ItemsControl ItemsSource="{Binding ExtensionCategories}" Margin="0,7,0,0">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <WrapPanel Orientation="Horizontal" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type vm:CategoryStatItemViewModel}">
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,14,2" VerticalAlignment="Center">
+                                                        <Border Width="9"
+                                                                Height="9"
+                                                                CornerRadius="2"
+                                                                Background="{Binding ColorHex}"
+                                                                Margin="0,0,4,0"
+                                                                VerticalAlignment="Center" />
+                                                        <TextBlock FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}">
+                                                            <Run Text="{Binding DisplayName, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+                                                            <Run Text=" " />
+                                                            <Run Text="{Binding PercentageText, Mode=OneWay}" />
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Category Breakdown Cards (Single-Click: Filter & Show Files, Re-Click: Show All) -->
+                                <ScrollViewer Grid.Row="2"
+                                              MaxHeight="152"
+                                              Margin="0,0,0,8"
+                                              VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled">
+                                    <ItemsControl ItemsSource="{Binding ExtensionCategories}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <UniformGrid Columns="4" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type vm:CategoryStatItemViewModel}">
+                                                <Button Command="{Binding DataContext.ToggleCategoryFilterCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding}"
+                                                        Cursor="Hand"
+                                                        HorizontalContentAlignment="Stretch"
+                                                        Margin="0,0,6,6"
+                                                        ToolTip="클릭: 해당 카테고리 파일 필터링 및 목록 보기 (다시 클릭 시 전체 보기)">
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border x:Name="CategoryCard"
+                                                                    Background="{StaticResource SurfaceBrush}"
+                                                                    BorderBrush="{StaticResource BorderBrushLight}"
+                                                                    BorderThickness="1"
+                                                                    CornerRadius="6"
+                                                                    Padding="9,7">
+                                                                <StackPanel>
+                                                                    <Grid>
+                                                                        <Grid.ColumnDefinitions>
+                                                                            <ColumnDefinition Width="*" />
+                                                                            <ColumnDefinition Width="Auto" />
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                                            <Border Width="9"
+                                                                                    Height="9"
+                                                                                    CornerRadius="4.5"
+                                                                                    Background="{Binding ColorHex}"
+                                                                                    Margin="0,0,5,0" />
+                                                                            <TextBlock Text="{Binding DisplayName}"
+                                                                                       FontWeight="SemiBold"
+                                                                                       FontSize="12"
+                                                                                       Foreground="{StaticResource TextPrimaryBrush}" />
+                                                                            <Border Background="{StaticResource PrimaryAccentBrush}"
+                                                                                    CornerRadius="4"
+                                                                                    Padding="4,0"
+                                                                                    Margin="5,0,0,0"
+                                                                                    VerticalAlignment="Center"
+                                                                                    Visibility="{Binding IsSelectedFilter, Converter={StaticResource BoolToVis}}">
+                                                                                <TextBlock Text="선택됨"
+                                                                                           FontSize="9.5"
+                                                                                           FontWeight="SemiBold"
+                                                                                           Foreground="White" />
+                                                                            </Border>
+                                                                        </StackPanel>
+                                                                        <TextBlock Grid.Column="1"
+                                                                                   Text="{Binding PercentageText}"
+                                                                                   FontSize="11"
+                                                                                   FontWeight="SemiBold"
+                                                                                   Foreground="{StaticResource TextSecondaryBrush}" />
+                                                                    </Grid>
+                                                                    <Grid Margin="0,3,0,0">
+                                                                        <Grid.ColumnDefinitions>
+                                                                            <ColumnDefinition Width="*" />
+                                                                            <ColumnDefinition Width="Auto" />
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <TextBlock Grid.Column="0"
+                                                                                   Text="{Binding SizeText}"
+                                                                                   FontWeight="SemiBold"
+                                                                                   FontSize="11.5"
+                                                                                   Foreground="{StaticResource PrimaryAccentBrush}" />
+                                                                        <TextBlock Grid.Column="1"
+                                                                                   Text="{Binding FileCountText}"
+                                                                                   FontSize="10.5"
+                                                                                   Foreground="{StaticResource TextMutedBrush}" />
+                                                                    </Grid>
+                                                                    <ProgressBar Height="5"
+                                                                                 Minimum="0"
+                                                                                 Maximum="100"
+                                                                                 Value="{Binding Percentage, Mode=OneWay}"
+                                                                                 Foreground="{Binding ColorHex}"
+                                                                                 Background="#E2E8F0"
+                                                                                 BorderThickness="0"
+                                                                                 Margin="0,5,0,0" />
+                                                                </StackPanel>
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="CategoryCard" Property="Background" Value="#F1F5F9" />
+                                                                </Trigger>
+                                                                <DataTrigger Binding="{Binding IsSelectedFilter}" Value="True">
+                                                                    <Setter TargetName="CategoryCard" Property="Background" Value="#DBEAFE" />
+                                                                    <Setter TargetName="CategoryCard" Property="BorderBrush" Value="{StaticResource PrimaryAccentBrush}" />
+                                                                    <Setter TargetName="CategoryCard" Property="BorderThickness" Value="2" />
+                                                                </DataTrigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+
+                                <!-- Extension Detail DataGrid (Double-Click row to open ExtensionFilesWindow) -->
+                                <DataGrid Grid.Row="3"
+                                          ItemsSource="{Binding FilteredExtensionStats}"
+                                          SelectedItem="{Binding SelectedExtensionStat, Mode=TwoWay}"
+                                          MouseDoubleClick="ExtensionStatsGrid_OnMouseDoubleClick"
+                                          AutoGenerateColumns="False"
+                                          IsReadOnly="True"
+                                          HeadersVisibility="Column"
+                                          GridLinesVisibility="Horizontal"
+                                          HorizontalGridLinesBrush="#EEF2F7"
+                                          RowBackground="White"
+                                          AlternatingRowBackground="#F8FAFC"
+                                          BorderBrush="{StaticResource BorderBrushLight}"
+                                          BorderThickness="1"
+                                          CanUserAddRows="False"
+                                          CanUserDeleteRows="False"
+                                          EnableRowVirtualization="True"
+                                          SelectionMode="Single"
+                                          ToolTip="행을 더블클릭하면 해당 확장자의 파일 목록을 새 창으로 엽니다.">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="확장자" Binding="{Binding Extension}" Width="110">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTemplateColumn Header="카테고리" SortMemberPath="CategoryDisplayName" Width="115">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0">
+                                                        <Border Width="8"
+                                                                Height="8"
+                                                                CornerRadius="4"
+                                                                Background="{Binding CategoryColorHex}"
+                                                                Margin="0,0,6,0" />
+                                                        <TextBlock Text="{Binding CategoryDisplayName}" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="파일 수" Binding="{Binding FileCount, StringFormat={}{0:N0}}" SortMemberPath="FileCount" Width="90">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="HorizontalAlignment" Value="Right" />
+                                                    <Setter Property="Padding" Value="0,0,6,0" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="총 용량" Binding="{Binding SizeText}" SortMemberPath="TotalBytes" Width="100">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="HorizontalAlignment" Value="Right" />
+                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                    <Setter Property="Foreground" Value="{StaticResource PrimaryAccentBrush}" />
+                                                    <Setter Property="Padding" Value="0,0,6,0" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="비율" Binding="{Binding PercentageText}" SortMemberPath="Percentage" Width="68">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="HorizontalAlignment" Value="Right" />
+                                                    <Setter Property="Padding" Value="0,0,6,0" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTemplateColumn Header="비율 막대" SortMemberPath="Percentage" Width="*">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <ProgressBar Height="8"
+                                                                 Minimum="0"
+                                                                 Maximum="100"
+                                                                 Value="{Binding Percentage, Mode=OneWay}"
+                                                                 Foreground="{Binding CategoryColorHex}"
+                                                                 Background="#E2E8F0"
+                                                                 BorderThickness="0"
+                                                                 Margin="6,0"
+                                                                 VerticalAlignment="Center" />
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+                        </TabItem>
+
+                        <!-- Tab 3: Smart Cleanup Recommendations -->
+                        <TabItem Header="{Binding RecommendationsTabHeader}">
+                            <Grid Margin="6">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <!-- Top Summary & Re-Analyze -->
+                                <Grid Grid.Row="0" Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <TextBlock Grid.Column="0"
+                                               Text="{Binding RecommendationsSummary}"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" />
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="필터 해제"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="9,4"
+                                                FontSize="11.5"
+                                                Command="{Binding ClearRecommendationRuleFilterCommand}"
+                                                Visibility="{Binding HasRecommendationRuleFilter, Converter={StaticResource BoolToVis}}"
+                                                Margin="0,0,6,0" />
+                                        <Button Content="다시 분석"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="10,4"
+                                                FontSize="11.5"
+                                                Command="{Binding AnalyzeRecommendationsCommand}" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Rule Summary Cards (Clickable to Filter) -->
+                                <ItemsControl Grid.Row="1"
+                                              ItemsSource="{Binding RecommendationRuleSummaries}"
+                                              Margin="0,0,0,8">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Columns="4" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type vm:CleanupRuleSummaryItemViewModel}">
+                                            <Button Command="{Binding DataContext.ToggleRecommendationRuleFilterCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"
+                                                    Cursor="Hand"
+                                                    HorizontalContentAlignment="Stretch"
+                                                    Margin="0,0,6,0">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border x:Name="RuleCard"
+                                                                Background="{StaticResource SurfaceBrush}"
+                                                                BorderBrush="{StaticResource BorderBrushLight}"
+                                                                BorderThickness="1"
+                                                                CornerRadius="6"
+                                                                Padding="9,7">
+                                                            <StackPanel>
+                                                                <Grid>
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*" />
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <TextBlock Grid.Column="0"
+                                                                               Text="{Binding Title}"
+                                                                               FontWeight="SemiBold"
+                                                                               FontSize="12"
+                                                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                                                               TextTrimming="CharacterEllipsis" />
+                                                                    <Border Grid.Column="1"
+                                                                            Background="{Binding SafetyBgHex}"
+                                                                            CornerRadius="6"
+                                                                            Padding="6,1"
+                                                                            Margin="4,0,0,0">
+                                                                        <TextBlock Text="{Binding SafetyBadgeText}"
+                                                                                   FontSize="10"
+                                                                                   FontWeight="SemiBold"
+                                                                                   Foreground="{Binding SafetyFgHex}" />
+                                                                    </Border>
+                                                                </Grid>
+                                                                <TextBlock Text="{Binding SizeText}"
+                                                                           FontWeight="Bold"
+                                                                           FontSize="14"
+                                                                           Foreground="{StaticResource PrimaryAccentBrush}"
+                                                                           Margin="0,4,0,1" />
+                                                                <TextBlock Text="{Binding FileCountText}"
+                                                                           FontSize="11"
+                                                                           Foreground="{StaticResource TextMutedBrush}" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="RuleCard" Property="Background" Value="#F1F5F9" />
+                                                            </Trigger>
+                                                            <DataTrigger Binding="{Binding IsSelectedFilter}" Value="True">
+                                                                <Setter TargetName="RuleCard" Property="Background" Value="#DBEAFE" />
+                                                                <Setter TargetName="RuleCard" Property="BorderBrush" Value="{StaticResource PrimaryAccentBrush}" />
+                                                                <Setter TargetName="RuleCard" Property="BorderThickness" Value="2" />
+                                                            </DataTrigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <!-- Selection & Action Bar -->
+                                <Grid Grid.Row="2" Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="전체 선택"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="10,5"
+                                                Command="{Binding SelectAllRecommendationsCommand}"
+                                                ToolTip="현재 필터링되어 표시된 추천 항목만 전체 선택"
+                                                Margin="0,0,6,0" />
+                                        <Button Content="선택 해제"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="10,5"
+                                                Command="{Binding ClearRecommendationsSelectionCommand}"
+                                                Margin="0,0,6,0" />
+                                        <Button Content="탐색기에서 열기"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="10,5"
+                                                Command="{Binding OpenInExplorerCommand}"
+                                                CommandParameter="{Binding SelectedRecommendation}" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Background="{StaticResource SubtleSurfaceBrush}"
+                                                BorderBrush="{StaticResource BorderBrushLight}"
+                                                BorderThickness="1"
+                                                CornerRadius="6"
+                                                Padding="10,4"
+                                                Margin="0,0,8,0"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding SelectedRecommendationsSummary}"
+                                                       FontWeight="SemiBold"
+                                                       FontSize="12"
+                                                       Foreground="{StaticResource TextPrimaryBrush}" />
+                                        </Border>
+                                        <Button Content="선택 항목 휴지통으로 이동"
+                                                Style="{StaticResource DangerButtonStyle}"
+                                                Padding="12,5"
+                                                Command="{Binding DeleteSelectedRecommendationsCommand}" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Recommendations DataGrid -->
+                                <DataGrid Grid.Row="3"
+                                          ItemsSource="{Binding FilteredRecommendations}"
+                                          SelectedItem="{Binding SelectedRecommendation, Mode=TwoWay}"
+                                          AutoGenerateColumns="False"
+                                          IsReadOnly="True"
+                                          HeadersVisibility="Column"
+                                          GridLinesVisibility="Horizontal"
+                                          HorizontalGridLinesBrush="#EEF2F7"
+                                          RowBackground="White"
+                                          AlternatingRowBackground="#F8FAFC"
+                                          BorderBrush="{StaticResource BorderBrushLight}"
+                                          BorderThickness="1"
+                                          CanUserAddRows="False"
+                                          CanUserDeleteRows="False"
+                                          EnableRowVirtualization="True"
+                                          SelectionMode="Single">
+                                    <DataGrid.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="탐색기에서 열기"
+                                                      Command="{Binding OpenInExplorerCommand}"
+                                                      CommandParameter="{Binding SelectedRecommendation}" />
+                                        </ContextMenu>
+                                    </DataGrid.ContextMenu>
+                                    <DataGrid.Columns>
+                                        <DataGridTemplateColumn Width="48">
+                                            <DataGridTemplateColumn.HeaderTemplate>
+                                                <DataTemplate>
+                                                    <CheckBox IsChecked="{Binding DataContext.AreAllRecommendationsSelected, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"
+                                                              IsEnabled="{Binding DataContext.HasFilteredRecommendations, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                              ToolTip="현재 표시된 추천 항목 전체 선택 / 해제"
+                                                              HorizontalAlignment="Center"
+                                                              VerticalAlignment="Center" />
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.HeaderTemplate>
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <CheckBox IsChecked="{Binding IsSelectedForDeletion, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                              HorizontalAlignment="Center"
+                                                              VerticalAlignment="Center" />
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTemplateColumn Header="안전도" SortMemberPath="SafetyLevel" Width="78">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="{Binding SafetyBgHex}"
+                                                            CornerRadius="6"
+                                                            Padding="6,1"
+                                                            HorizontalAlignment="Center"
+                                                            VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding SafetyBadgeText}"
+                                                                   FontSize="10.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{Binding SafetyFgHex}" />
+                                                    </Border>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="추천 유형" Binding="{Binding RuleDisplayName}" Width="115" />
+                                        <DataGridTextColumn Header="파일명" Binding="{Binding Name}" Width="1.2*" />
+                                        <DataGridTextColumn Header="용량" Binding="{Binding SizeText}" SortMemberPath="SizeBytes" Width="90">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="HorizontalAlignment" Value="Right" />
+                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                    <Setter Property="Foreground" Value="{StaticResource PrimaryAccentBrush}" />
+                                                    <Setter Property="Padding" Value="0,0,6,0" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="수정일" Binding="{Binding LastModifiedDisplay}" Width="115" />
+                                        <DataGridTextColumn Header="추천 사유" Binding="{Binding Reason}" Width="1.8*" />
+                                        <DataGridTextColumn Header="전체 경로" Binding="{Binding FullPath}" Width="1.8*" />
                                     </DataGrid.Columns>
                                 </DataGrid>
                             </Grid>
@@ -761,6 +1368,11 @@
                                     </StackPanel>
 
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <CheckBox Content="보호 경로(시스템 폴더) 제외"
+                                                  IsChecked="{Binding ExcludeProtectedPathsInDuplicates, Mode=TwoWay}"
+                                                  VerticalAlignment="Center"
+                                                  Foreground="{StaticResource TextSecondaryBrush}"
+                                                  Margin="0,0,12,0" />
                                         <Button Content="중복 분석 시작"
                                                 Style="{StaticResource PrimaryButtonStyle}"
                                                 Command="{Binding StartDuplicateAnalysisCommand}"
@@ -874,13 +1486,7 @@
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0"
-                                                       Text="{Binding SelectedDuplicateFilesSummary}"
-                                                       FontWeight="SemiBold"
-                                                       FontSize="12"
-                                                       Foreground="{StaticResource TextSecondaryBrush}"
-                                                       VerticalAlignment="Center" />
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                                                 <Button Content="중복본만 자동 선택 (원본 1개 유지)"
                                                         Style="{StaticResource SecondaryButtonStyle}"
                                                         Padding="9,4"
@@ -893,6 +1499,26 @@
                                                         FontSize="11.5"
                                                         Command="{Binding ClearDuplicateFilesSelectionCommand}"
                                                         Margin="0,0,6,0" />
+                                                <Button Content="탐색기에서 열기"
+                                                        Style="{StaticResource SecondaryButtonStyle}"
+                                                        Padding="9,4"
+                                                        FontSize="11.5"
+                                                        Command="{Binding OpenInExplorerCommand}"
+                                                        CommandParameter="{Binding SelectedDuplicateFile}" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Border Background="{StaticResource SubtleSurfaceBrush}"
+                                                        BorderBrush="{StaticResource BorderBrushLight}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="6"
+                                                        Padding="9,3"
+                                                        Margin="0,0,8,0"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding SelectedDuplicateFilesSummary}"
+                                                               FontWeight="SemiBold"
+                                                               FontSize="11.5"
+                                                               Foreground="{StaticResource TextPrimaryBrush}" />
+                                                </Border>
                                                 <Button Content="선택 항목 휴지통으로 이동"
                                                         Style="{StaticResource DangerButtonStyle}"
                                                         Padding="11,4"
@@ -903,6 +1529,7 @@
 
                                         <DataGrid Grid.Row="1"
                                                   ItemsSource="{Binding SelectedDuplicateGroup.Files}"
+                                                  SelectedItem="{Binding SelectedDuplicateFile, Mode=TwoWay}"
                                                   AutoGenerateColumns="False"
                                                   IsReadOnly="True"
                                                   HeadersVisibility="Column"
@@ -911,6 +1538,13 @@
                                                   BorderThickness="0"
                                                   CanUserAddRows="False"
                                                   CanUserDeleteRows="False">
+                                            <DataGrid.ContextMenu>
+                                                <ContextMenu>
+                                                    <MenuItem Header="탐색기에서 열기"
+                                                              Command="{Binding OpenInExplorerCommand}"
+                                                              CommandParameter="{Binding SelectedDuplicateFile}" />
+                                                </ContextMenu>
+                                            </DataGrid.ContextMenu>
                                             <DataGrid.Columns>
                                                 <DataGridTemplateColumn Header="선택" Width="46">
                                                     <DataGridTemplateColumn.CellTemplate>
@@ -981,37 +1615,68 @@
                                 </WrapPanel>
 
                                 <Grid Grid.Row="1" Margin="0,0,0,6">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
 
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding StaleFilesSummary}"
-                                                   FontSize="12"
-                                                   FontWeight="SemiBold"
-                                                   Foreground="{StaticResource TextPrimaryBrush}"
-                                                   TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{Binding SelectedStaleFilesSummary}"
-                                                   FontSize="11.5"
-                                                   Foreground="{StaticResource TextSecondaryBrush}" />
-                                    </StackPanel>
+                                    <TextBlock Grid.Row="0"
+                                               Text="{Binding StaleFilesSummary}"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                               TextTrimming="CharacterEllipsis"
+                                               Margin="0,0,0,6" />
 
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Button Content="선택 해제"
-                                                Style="{StaticResource SecondaryButtonStyle}"
-                                                Padding="10,5"
-                                                Command="{Binding ClearStaleFilesSelectionCommand}"
-                                                Margin="0,0,8,0" />
-                                        <Button Content="선택 항목 휴지통으로 이동"
-                                                Style="{StaticResource DangerButtonStyle}"
-                                                Padding="12,5"
-                                                Command="{Binding DeleteSelectedStaleFilesCommand}" />
-                                    </StackPanel>
+                                    <Grid Grid.Row="1">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Content="전체 선택"
+                                                    Style="{StaticResource SecondaryButtonStyle}"
+                                                    Padding="10,5"
+                                                    Command="{Binding SelectAllStaleFilesCommand}"
+                                                    ToolTip="현재 미사용 파일 목록 전체 선택"
+                                                    Margin="0,0,6,0" />
+                                            <Button Content="선택 해제"
+                                                    Style="{StaticResource SecondaryButtonStyle}"
+                                                    Padding="10,5"
+                                                    Command="{Binding ClearStaleFilesSelectionCommand}"
+                                                    Margin="0,0,6,0" />
+                                            <Button Content="탐색기에서 열기"
+                                                    Style="{StaticResource SecondaryButtonStyle}"
+                                                    Padding="10,5"
+                                                    Command="{Binding OpenInExplorerCommand}"
+                                                    CommandParameter="{Binding SelectedStaleFile}" />
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Border Background="{StaticResource SubtleSurfaceBrush}"
+                                                    BorderBrush="{StaticResource BorderBrushLight}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    Padding="10,4"
+                                                    Margin="0,0,8,0"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding SelectedStaleFilesSummary}"
+                                                           FontWeight="SemiBold"
+                                                           FontSize="12"
+                                                           Foreground="{StaticResource TextPrimaryBrush}" />
+                                            </Border>
+                                            <Button Content="선택 항목 휴지통으로 이동"
+                                                    Style="{StaticResource DangerButtonStyle}"
+                                                    Padding="12,5"
+                                                    Command="{Binding DeleteSelectedStaleFilesCommand}" />
+                                        </StackPanel>
+                                    </Grid>
                                 </Grid>
 
                                 <DataGrid Grid.Row="2"
                                           ItemsSource="{Binding StaleFiles}"
+                                          SelectedItem="{Binding SelectedStaleFile, Mode=TwoWay}"
                                           AutoGenerateColumns="False"
                                           IsReadOnly="True"
                                           HeadersVisibility="Column"
@@ -1025,8 +1690,24 @@
                                           CanUserDeleteRows="False"
                                           EnableRowVirtualization="True"
                                           SelectionMode="Single">
+                                    <DataGrid.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="탐색기에서 열기"
+                                                      Command="{Binding OpenInExplorerCommand}"
+                                                      CommandParameter="{Binding SelectedStaleFile}" />
+                                        </ContextMenu>
+                                    </DataGrid.ContextMenu>
                                     <DataGrid.Columns>
-                                        <DataGridTemplateColumn Header="선택" Width="46">
+                                        <DataGridTemplateColumn Width="48">
+                                            <DataGridTemplateColumn.HeaderTemplate>
+                                                <DataTemplate>
+                                                    <CheckBox IsChecked="{Binding DataContext.AreAllStaleFilesSelected, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"
+                                                              IsEnabled="{Binding DataContext.HasStaleFiles, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                              ToolTip="현재 목록 전체 선택 / 해제"
+                                                              HorizontalAlignment="Center"
+                                                              VerticalAlignment="Center" />
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.HeaderTemplate>
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <CheckBox IsChecked="{Binding IsSelectedForDeletion, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
@@ -1204,28 +1885,100 @@
                             </Grid>
                         </TabItem>
 
-                        <!-- Tab 6: Warnings & Skipped Errors -->
+                        <!-- Tab 6: Warnings & Skipped Errors with Type Filters & Text Search -->
                         <TabItem Header="{Binding WarningsTabHeader}">
-                            <DataGrid ItemsSource="{Binding Warnings}"
-                                      AutoGenerateColumns="False"
-                                      IsReadOnly="True"
-                                      HeadersVisibility="Column"
-                                      GridLinesVisibility="Horizontal"
-                                      HorizontalGridLinesBrush="#EEF2F7"
-                                      RowBackground="White"
-                                      AlternatingRowBackground="#F8FAFC"
-                                      BorderThickness="0"
-                                      CanUserAddRows="False"
-                                      CanUserDeleteRows="False"
-                                      EnableRowVirtualization="True"
-                                      SelectionMode="Single">
-                                <DataGrid.Columns>
-                                    <DataGridTextColumn Header="시각" Binding="{Binding TimestampDisplay}" Width="75" />
-                                    <DataGridTextColumn Header="유형" Binding="{Binding ReasonDisplay}" Width="125" />
-                                    <DataGridTextColumn Header="경로" Binding="{Binding Path}" Width="2*" />
-                                    <DataGridTextColumn Header="메시지" Binding="{Binding Message}" Width="2*" />
-                                </DataGrid.Columns>
-                            </DataGrid>
+                            <Grid Margin="6">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <!-- Type Filter Toggles & Presets -->
+                                <WrapPanel Grid.Row="0" VerticalAlignment="Center" Margin="0,0,0,6">
+                                    <Button Content="{Binding AllWarningsFilterLabel}"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Padding="9,4"
+                                            FontSize="11.5"
+                                            Command="{Binding ShowAllWarningTypesCommand}"
+                                            Margin="0,0,10,4" />
+                                    <CheckBox Content="{Binding AccessDeniedFilterLabel}"
+                                              IsChecked="{Binding ShowAccessDeniedWarnings, Mode=TwoWay}"
+                                              VerticalAlignment="Center"
+                                              Foreground="{StaticResource TextPrimaryBrush}"
+                                              Margin="0,0,12,4" />
+                                    <CheckBox Content="{Binding ReparsePointFilterLabel}"
+                                              IsChecked="{Binding ShowReparsePointWarnings, Mode=TwoWay}"
+                                              VerticalAlignment="Center"
+                                              Foreground="{StaticResource TextPrimaryBrush}"
+                                              Margin="0,0,12,4" />
+                                    <CheckBox Content="{Binding PathOrIoFilterLabel}"
+                                              IsChecked="{Binding ShowPathOrIoWarnings, Mode=TwoWay}"
+                                              VerticalAlignment="Center"
+                                              Foreground="{StaticResource TextPrimaryBrush}"
+                                              Margin="0,0,12,4" />
+                                    <Button Content="심볼릭링크/정션 숨기기"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Padding="8,4"
+                                            FontSize="11.5"
+                                            Command="{Binding HideReparsePointWarningsCommand}"
+                                            Margin="0,0,6,4" />
+                                    <Button Content="접근 거부만 보기"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Padding="8,4"
+                                            FontSize="11.5"
+                                            Command="{Binding ShowAccessDeniedOnlyCommand}"
+                                            Margin="0,0,0,4" />
+                                </WrapPanel>
+
+                                <!-- Path / Message Search Box & Summary -->
+                                <Grid Grid.Row="1" Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="260" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Text="경로/메시지 검색:"
+                                               VerticalAlignment="Center"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               Margin="0,0,8,0" />
+                                    <TextBox Grid.Column="1"
+                                             Text="{Binding WarningSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                             Padding="6,4"
+                                             ToolTip="특정 폴더 경로 또는 오류 메시지로 필터링" />
+                                    <TextBlock Grid.Column="2"
+                                               Text="{Binding WarningsFilterSummary}"
+                                               FontSize="11.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+
+                                <DataGrid Grid.Row="2"
+                                          ItemsSource="{Binding Warnings}"
+                                          AutoGenerateColumns="False"
+                                          IsReadOnly="True"
+                                          HeadersVisibility="Column"
+                                          GridLinesVisibility="Horizontal"
+                                          HorizontalGridLinesBrush="#EEF2F7"
+                                          RowBackground="White"
+                                          AlternatingRowBackground="#F8FAFC"
+                                          BorderBrush="{StaticResource BorderBrushLight}"
+                                          BorderThickness="1"
+                                          CanUserAddRows="False"
+                                          CanUserDeleteRows="False"
+                                          EnableRowVirtualization="True"
+                                          SelectionMode="Single">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="시각" Binding="{Binding TimestampDisplay}" Width="75" />
+                                        <DataGridTextColumn Header="유형" Binding="{Binding ReasonDisplay}" Width="125" />
+                                        <DataGridTextColumn Header="경로" Binding="{Binding Path}" Width="2*" />
+                                        <DataGridTextColumn Header="메시지" Binding="{Binding Message}" Width="2*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
                         </TabItem>
                     </TabControl>
                 </Grid>
@@ -1237,6 +1990,6 @@
                    Margin="2,8,2,0"
                    FontSize="11.5"
                    Foreground="{StaticResource TextMutedBrush}"
-                   Text="StorageAtlas Phase 3 — 영구 삭제 금지(Windows 휴지통 전용) · 관리자 권한 포함 보호 경로 차단 · SQLite 삭제 이력 감사 로그" />
+                   Text="StorageAtlas Phase 5 — 휴지통 안전 삭제 · SQLite 오프라인 카탈로그 · 3단계 캐시 중복 탐지 · 확장자 전용 창 · 정리 추천 · 탐색기 연동" />
     </Grid>
 </Window>

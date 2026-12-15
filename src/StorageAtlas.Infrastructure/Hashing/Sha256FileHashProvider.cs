@@ -6,11 +6,12 @@ using StorageAtlas.Domain.Models;
 namespace StorageAtlas.Infrastructure.Hashing;
 
 /// <summary>
-/// Read-only asynchronous SHA-256 hash provider supporting progressive partial and full file hashing.
+/// Read-only asynchronous SHA-256 hash provider optimized with 1 MB SequentialScan streaming
+/// and pooled low-allocation partial hashing (head 4KB + tail 4KB).
 /// </summary>
 public sealed class Sha256FileHashProvider : IFileHashProvider
 {
-    private const int FullHashBufferSize = 81_920;
+    private const int FullHashBufferSize = 1024 * 1024; // 1 MB sequential read buffer
 
     public async Task<PartialHashResult> ComputePartialSha256Async(
         string filePath,
@@ -29,61 +30,44 @@ public sealed class Sha256FileHashProvider : IFileHashProvider
 
         cancellationToken.ThrowIfCancellationRequested();
 
+        int combinedSampleSize = checked(sampleSizeBytes * 2);
+
         await using var stream = new FileStream(
             filePath,
             FileMode.Open,
             FileAccess.Read,
             FileShare.ReadWrite | FileShare.Delete,
             bufferSize: Math.Max(sampleSizeBytes, 4096),
-            useAsync: true);
+            options: FileOptions.Asynchronous);
 
         long length = stream.Length;
-        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(combinedSampleSize);
 
-        if (length <= sampleSizeBytes * 2L)
-        {
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(Math.Max(sampleSizeBytes * 2, 4096));
-            try
-            {
-                int bytesRead;
-                while ((bytesRead = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false)) > 0)
-                {
-                    hasher.AppendData(buffer, 0, bytesRead);
-                }
-
-                byte[] fullHash = hasher.GetHashAndReset();
-                return new PartialHashResult(Convert.ToHexString(fullHash), CoversEntireFile: true);
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer);
-            }
-        }
-
-        byte[] sampleBuffer = ArrayPool<byte>.Shared.Rent(sampleSizeBytes);
         try
         {
-            // Head sample (first sampleSizeBytes)
-            int headRead = await ReadUpToAsync(stream, sampleBuffer, sampleSizeBytes, cancellationToken).ConfigureAwait(false);
-            if (headRead > 0)
+            if (length <= combinedSampleSize)
             {
-                hasher.AppendData(sampleBuffer, 0, headRead);
+                int totalRead = await ReadUpToAsync(stream, buffer, 0, combinedSampleSize, cancellationToken)
+                    .ConfigureAwait(false);
+                return new PartialHashResult(ComputeSha256Hex(buffer.AsSpan(0, totalRead)), CoversEntireFile: true);
             }
+
+            // Head sample (first sampleSizeBytes)
+            int headRead = await ReadUpToAsync(stream, buffer, 0, sampleSizeBytes, cancellationToken)
+                .ConfigureAwait(false);
 
             // Tail sample (last sampleSizeBytes)
             stream.Seek(-sampleSizeBytes, SeekOrigin.End);
-            int tailRead = await ReadUpToAsync(stream, sampleBuffer, sampleSizeBytes, cancellationToken).ConfigureAwait(false);
-            if (tailRead > 0)
-            {
-                hasher.AppendData(sampleBuffer, 0, tailRead);
-            }
+            int tailRead = await ReadUpToAsync(stream, buffer, headRead, sampleSizeBytes, cancellationToken)
+                .ConfigureAwait(false);
 
-            byte[] partialHash = hasher.GetHashAndReset();
-            return new PartialHashResult(Convert.ToHexString(partialHash), CoversEntireFile: false);
+            return new PartialHashResult(
+                ComputeSha256Hex(buffer.AsSpan(0, headRead + tailRead)),
+                CoversEntireFile: false);
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(sampleBuffer);
+            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 
@@ -104,7 +88,7 @@ public sealed class Sha256FileHashProvider : IFileHashProvider
             FileAccess.Read,
             FileShare.ReadWrite | FileShare.Delete,
             bufferSize: FullHashBufferSize,
-            useAsync: true);
+            options: FileOptions.Asynchronous | FileOptions.SequentialScan);
 
         using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(FullHashBufferSize);
@@ -112,13 +96,14 @@ public sealed class Sha256FileHashProvider : IFileHashProvider
         try
         {
             int bytesRead;
-            while ((bytesRead = await stream.ReadAsync(buffer.AsMemory(0, FullHashBufferSize), cancellationToken).ConfigureAwait(false)) > 0)
+            while ((bytesRead = await stream
+                .ReadAsync(buffer.AsMemory(0, FullHashBufferSize), cancellationToken)
+                .ConfigureAwait(false)) > 0)
             {
                 hasher.AppendData(buffer, 0, bytesRead);
             }
 
-            byte[] hash = hasher.GetHashAndReset();
-            return Convert.ToHexString(hash);
+            return GetIncrementalHashHex(hasher);
         }
         finally
         {
@@ -126,9 +111,24 @@ public sealed class Sha256FileHashProvider : IFileHashProvider
         }
     }
 
+    private static string ComputeSha256Hex(ReadOnlySpan<byte> data)
+    {
+        Span<byte> hashDestination = stackalloc byte[SHA256.HashSizeInBytes];
+        SHA256.HashData(data, hashDestination);
+        return Convert.ToHexString(hashDestination);
+    }
+
+    private static string GetIncrementalHashHex(IncrementalHash hasher)
+    {
+        Span<byte> hashDestination = stackalloc byte[SHA256.HashSizeInBytes];
+        hasher.GetHashAndReset(hashDestination);
+        return Convert.ToHexString(hashDestination);
+    }
+
     private static async Task<int> ReadUpToAsync(
         Stream stream,
         byte[] buffer,
+        int offset,
         int count,
         CancellationToken cancellationToken)
     {
@@ -136,7 +136,7 @@ public sealed class Sha256FileHashProvider : IFileHashProvider
         while (totalRead < count)
         {
             int read = await stream
-                .ReadAsync(buffer.AsMemory(totalRead, count - totalRead), cancellationToken)
+                .ReadAsync(buffer.AsMemory(offset + totalRead, count - totalRead), cancellationToken)
                 .ConfigureAwait(false);
             if (read == 0)
             {

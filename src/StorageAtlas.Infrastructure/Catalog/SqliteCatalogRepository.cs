@@ -121,6 +121,15 @@ public sealed class SqliteCatalogRepository : ICatalogRepository
 
                 CREATE INDEX IF NOT EXISTS IX_DeletionLogs_DeletedAt
                     ON DeletionLogs (DeletedAtUtc DESC, LogId DESC);
+
+                CREATE TABLE IF NOT EXISTS FileHashCache (
+                    FullPath              TEXT PRIMARY KEY NOT NULL COLLATE NOCASE,
+                    SizeBytes             INTEGER NOT NULL,
+                    LastWriteTimeUtcTicks INTEGER NOT NULL,
+                    PartialSha256         TEXT NULL,
+                    FullSha256            TEXT NULL,
+                    UpdatedAtUtc          TEXT NOT NULL
+                );
                 """;
 
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);

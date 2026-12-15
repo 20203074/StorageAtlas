@@ -11,6 +11,7 @@ using StorageAtlas.Infrastructure.Drives;
 using StorageAtlas.Infrastructure.Hashing;
 using StorageAtlas.Infrastructure.Scanning;
 using StorageAtlas.Infrastructure.Security;
+using StorageAtlas.Infrastructure.Shell;
 
 namespace StorageAtlas.Desktop;
 
@@ -20,6 +21,7 @@ namespace StorageAtlas.Desktop;
 public partial class App : System.Windows.Application
 {
     private MainViewModel? _mainViewModel;
+    private ExtensionFilesWindow? _extensionFilesWindow;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -31,19 +33,25 @@ public partial class App : System.Windows.Application
         IFileSystemScanner fileSystemScanner = new FileSystemScanner(protectedPathPolicy, driveInfoProvider);
         ICatalogRepository catalogRepository = new SqliteCatalogRepository(catalogOptions, protectedPathPolicy);
         IDeletionLogRepository deletionLogRepository = new SqliteDeletionLogRepository(catalogOptions);
+        IFileHashCacheRepository fileHashCacheRepository = new SqliteFileHashCacheRepository(catalogOptions);
         IFileHashProvider fileHashProvider = new Sha256FileHashProvider();
         IFileDeleter fileDeleter = new WindowsRecycleBinDeleter(protectedPathPolicy);
         IPrivilegeService privilegeService = new WindowsPrivilegeService();
+        IExplorerService explorerService = new WindowsExplorerService();
 
         IStorageScanService scanService = new StorageScanService(driveInfoProvider, fileSystemScanner);
         IStorageAnalysisService analysisService = new StorageAnalysisService();
         IStorageCatalogService catalogService = new StorageCatalogService(catalogRepository, driveInfoProvider);
-        IDuplicateDetectionService duplicateDetectionService = new DuplicateDetectionService(fileHashProvider);
+        IDuplicateDetectionService duplicateDetectionService = new DuplicateDetectionService(
+            fileHashProvider,
+            protectedPathPolicy,
+            fileHashCacheRepository);
         IStorageCleanupService cleanupService = new StorageCleanupService(
             fileDeleter,
             protectedPathPolicy,
             deletionLogRepository,
             driveInfoProvider);
+        ICleanupRecommendationService recommendationService = new CleanupRecommendationService(protectedPathPolicy);
 
         _mainViewModel = new MainViewModel(
             scanService,
@@ -54,7 +62,10 @@ public partial class App : System.Windows.Application
             cleanupService,
             privilegeService,
             ShowDeleteConfirmationDialog,
-            Shutdown);
+            Shutdown,
+            explorerService,
+            recommendationService,
+            ShowExtensionFilesWindow);
 
         _mainViewModel.LoadDrives();
         _ = _mainViewModel.InitializeCatalogAsync();
@@ -93,5 +104,36 @@ public partial class App : System.Windows.Application
         };
 
         return dialog.ShowDialog() == true;
+    }
+
+    private void ShowExtensionFilesWindow(ExtensionFilesWindowViewModel windowViewModel)
+    {
+        if (_extensionFilesWindow is { IsLoaded: true })
+        {
+            _extensionFilesWindow.UpdateViewModel(windowViewModel);
+            if (_extensionFilesWindow.WindowState == WindowState.Minimized)
+            {
+                _extensionFilesWindow.WindowState = WindowState.Normal;
+            }
+
+            _extensionFilesWindow.Activate();
+            return;
+        }
+
+        var window = new ExtensionFilesWindow(windowViewModel)
+        {
+            Owner = MainWindow
+        };
+
+        window.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_extensionFilesWindow, window))
+            {
+                _extensionFilesWindow = null;
+            }
+        };
+
+        _extensionFilesWindow = window;
+        window.Show();
     }
 }

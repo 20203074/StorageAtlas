@@ -26,7 +26,10 @@ public sealed class MainViewModel : ObservableObject
     private readonly IDuplicateDetectionService? _duplicateDetectionService;
     private readonly IStorageCleanupService? _cleanupService;
     private readonly IPrivilegeService? _privilegeService;
+    private readonly IExplorerService? _explorerService;
+    private readonly ICleanupRecommendationService? _recommendationService;
     private readonly Func<DeleteConfirmationViewModel, bool>? _confirmDeleteDialog;
+    private readonly Action<ExtensionFilesWindowViewModel>? _openExtensionFilesWindow;
     private readonly Action? _shutdownApplication;
 
     private CancellationTokenSource? _scanCts;
@@ -35,6 +38,32 @@ public sealed class MainViewModel : ObservableObject
     private CancellationTokenSource? _duplicateCts;
     private CancellationTokenSource? _staleCts;
     private CancellationTokenSource? _deleteCts;
+    private CancellationTokenSource? _extensionStatsCts;
+    private CancellationTokenSource? _drilldownCts;
+    private CancellationTokenSource? _recommendationsCts;
+
+    private readonly List<ExtensionStatItemViewModel> _allExtensionStats = [];
+    private readonly List<ScanWarningItemViewModel> _allWarnings = [];
+    private readonly List<CleanupRecommendationItemViewModel> _allRecommendations = [];
+    private FileCategory? _selectedCategoryFilter;
+    private ExtensionStatItemViewModel? _selectedExtensionStat;
+    private CleanupRuleKind? _selectedRecommendationRuleFilter;
+    private LargeFileItemViewModel? _selectedLargeFile;
+    private DuplicateFileItemViewModel? _selectedDuplicateFile;
+    private StaleFileItemViewModel? _selectedStaleFile;
+    private CleanupRecommendationItemViewModel? _selectedRecommendation;
+    private bool _extensionStatsIncludeSubdirectories = true;
+    private bool _isDrilldownLoading;
+    private bool _isRecommendationsLoading;
+    private int _selectedDrilldownLimit = 500;
+    private string _extensionStatsSummary = "폴더를 선택하면 확장자·카테고리 통계가 표시됩니다.";
+    private string _drilldownFilterBadgeText = "카테고리 카드 또는 확장자 행을 클릭하면 해당 파일 목록이 표시됩니다.";
+    private string _recommendationsSummary = "스캔 완료 후 안전한 정리 추천 항목이 표시됩니다.";
+
+    private bool _showAccessDeniedWarnings = true;
+    private bool _showReparsePointWarnings = true;
+    private bool _showPathOrIoWarnings = true;
+    private string _warningSearchText = string.Empty;
 
     private ScanResult? _currentScanResult;
     private DriveItemViewModel? _selectedDrive;
@@ -53,6 +82,7 @@ public sealed class MainViewModel : ObservableObject
     private bool _includeSubdirectoriesInLargeFiles = true;
     private bool _searchSelectedSnapshotOnly = true;
     private bool _staleIncludeSubdirectories = true;
+    private bool _isBulkUpdatingSelection;
 
     private string _statusMessage = "드라이브 또는 폴더를 선택한 뒤 스캔을 시작하세요.";
     private string _currentScanPath = "-";
@@ -71,6 +101,7 @@ public sealed class MainViewModel : ObservableObject
     private string _catalogSearchSummary = "파일명 또는 확장자를 입력해 오프라인 카탈로그를 검색하세요.";
 
     private double _duplicateProgressPercentage;
+    private bool _excludeProtectedPathsInDuplicates = true;
     private string _duplicateStatusMessage = "스캔 또는 스냅샷을 불러온 뒤 중복 분석을 시작하세요.";
     private string _duplicateTotalWastedText = "총 낭비 용량: 0 B";
 
@@ -91,7 +122,10 @@ public sealed class MainViewModel : ObservableObject
         IStorageCleanupService? cleanupService = null,
         IPrivilegeService? privilegeService = null,
         Func<DeleteConfirmationViewModel, bool>? confirmDeleteDialog = null,
-        Action? shutdownApplication = null)
+        Action? shutdownApplication = null,
+        IExplorerService? explorerService = null,
+        ICleanupRecommendationService? recommendationService = null,
+        Action<ExtensionFilesWindowViewModel>? openExtensionFilesWindow = null)
     {
         _scanService = scanService ?? throw new ArgumentNullException(nameof(scanService));
         _analysisService = analysisService ?? throw new ArgumentNullException(nameof(analysisService));
@@ -102,6 +136,9 @@ public sealed class MainViewModel : ObservableObject
         _privilegeService = privilegeService;
         _confirmDeleteDialog = confirmDeleteDialog;
         _shutdownApplication = shutdownApplication;
+        _explorerService = explorerService;
+        _recommendationService = recommendationService;
+        _openExtensionFilesWindow = openExtensionFilesWindow;
 
         IsAdministrator = _privilegeService?.IsAdministrator() ?? false;
 
@@ -114,6 +151,12 @@ public sealed class MainViewModel : ObservableObject
         DuplicateGroups = [];
         StaleFiles = [];
         DeletionLogs = [];
+        ExtensionCategories = [];
+        FilteredExtensionStats = [];
+        DrilldownFiles = [];
+        DrilldownLimitOptions = [200, 500, 1000];
+        RecommendationRuleSummaries = [];
+        FilteredRecommendations = [];
 
         StaleAgePresets =
         [
@@ -160,15 +203,36 @@ public sealed class MainViewModel : ObservableObject
         ApplyStaleFilterCommand = new AsyncRelayCommand(ApplyStaleFilterAsync, CanApplyStaleFilter);
 
         DeleteSelectedLargeFilesCommand = new AsyncRelayCommand(DeleteSelectedLargeFilesAsync, CanDeleteSelectedLargeFiles);
+        SelectAllLargeFilesCommand = new RelayCommand(SelectAllLargeFiles, () => LargeFiles.Count > 0 && !IsDeleting);
         ClearLargeFilesSelectionCommand = new RelayCommand(ClearLargeFilesSelection, () => SelectedLargeFilesCount > 0 && !IsDeleting);
 
         DeleteSelectedDuplicateFilesCommand = new AsyncRelayCommand(DeleteSelectedDuplicateFilesAsync, CanDeleteSelectedDuplicateFiles);
         ClearDuplicateFilesSelectionCommand = new RelayCommand(ClearDuplicateFilesSelection, () => SelectedDuplicateFilesCount > 0 && !IsDeleting);
 
         DeleteSelectedStaleFilesCommand = new AsyncRelayCommand(DeleteSelectedStaleFilesAsync, CanDeleteSelectedStaleFiles);
+        SelectAllStaleFilesCommand = new RelayCommand(SelectAllStaleFiles, () => StaleFiles.Count > 0 && !IsDeleting);
         ClearStaleFilesSelectionCommand = new RelayCommand(ClearStaleFilesSelection, () => SelectedStaleFilesCount > 0 && !IsDeleting);
 
         RefreshDeletionLogsCommand = new AsyncRelayCommand(RefreshDeletionLogsAsync, () => _cleanupService is not null && !IsDeleting);
+
+        ToggleCategoryFilterCommand = new RelayCommand<CategoryStatItemViewModel?>(ToggleCategoryFilter);
+        ClearCategoryFilterCommand = new RelayCommand(ClearCategoryFilter, () => SelectedCategoryFilter.HasValue || SelectedExtensionStat is not null);
+        DeleteSelectedDrilldownFilesCommand = new AsyncRelayCommand(DeleteSelectedDrilldownFilesAsync, CanDeleteSelectedDrilldownFiles);
+        ClearDrilldownSelectionCommand = new RelayCommand(ClearDrilldownSelection, () => SelectedDrilldownFilesCount > 0 && !IsDeleting);
+
+        ShowAllWarningTypesCommand = new RelayCommand(ShowAllWarningTypes);
+        ShowAccessDeniedOnlyCommand = new RelayCommand(ShowAccessDeniedOnly);
+        HideReparsePointWarningsCommand = new RelayCommand(() => ShowReparsePointWarnings = false, () => ShowReparsePointWarnings);
+
+        OpenInExplorerCommand = new RelayCommand<object?>(OpenTargetInExplorer, CanOpenTargetInExplorer);
+        OpenExtensionFilesWindowCommand = new RelayCommand(OpenSelectedExtensionOrCategoryWindow, CanOpenExtensionFilesWindow);
+
+        AnalyzeRecommendationsCommand = new AsyncRelayCommand(RefreshRecommendationsAsync, CanAnalyzeRecommendations);
+        ToggleRecommendationRuleFilterCommand = new RelayCommand<CleanupRuleSummaryItemViewModel?>(ToggleRecommendationRuleFilter);
+        ClearRecommendationRuleFilterCommand = new RelayCommand(ClearRecommendationRuleFilter, () => SelectedRecommendationRuleFilter.HasValue);
+        DeleteSelectedRecommendationsCommand = new AsyncRelayCommand(DeleteSelectedRecommendationsAsync, CanDeleteSelectedRecommendations);
+        SelectAllRecommendationsCommand = new RelayCommand(SelectAllRecommendations, () => FilteredRecommendations.Count > 0 && !IsDeleting);
+        ClearRecommendationsSelectionCommand = new RelayCommand(ClearRecommendationsSelection, () => SelectedRecommendationsCount > 0 && !IsDeleting);
     }
 
     public ObservableCollection<DriveItemViewModel> Drives { get; }
@@ -180,6 +244,12 @@ public sealed class MainViewModel : ObservableObject
     public ObservableCollection<DuplicateGroupItemViewModel> DuplicateGroups { get; }
     public ObservableCollection<StaleFileItemViewModel> StaleFiles { get; }
     public ObservableCollection<DeletionLogItemViewModel> DeletionLogs { get; }
+    public ObservableCollection<CategoryStatItemViewModel> ExtensionCategories { get; }
+    public ObservableCollection<ExtensionStatItemViewModel> FilteredExtensionStats { get; }
+    public ObservableCollection<FilteredFileItemViewModel> DrilldownFiles { get; }
+    public IReadOnlyList<int> DrilldownLimitOptions { get; }
+    public ObservableCollection<CleanupRuleSummaryItemViewModel> RecommendationRuleSummaries { get; }
+    public ObservableCollection<CleanupRecommendationItemViewModel> FilteredRecommendations { get; }
 
     public IReadOnlyList<StaleAgePresetOption> StaleAgePresets { get; }
     public IReadOnlyList<StaleSizePresetOption> StaleSizePresets { get; }
@@ -203,12 +273,29 @@ public sealed class MainViewModel : ObservableObject
     public AsyncRelayCommand ApplyStaleFilterCommand { get; }
 
     public AsyncRelayCommand DeleteSelectedLargeFilesCommand { get; }
+    public RelayCommand SelectAllLargeFilesCommand { get; }
     public RelayCommand ClearLargeFilesSelectionCommand { get; }
     public AsyncRelayCommand DeleteSelectedDuplicateFilesCommand { get; }
     public RelayCommand ClearDuplicateFilesSelectionCommand { get; }
     public AsyncRelayCommand DeleteSelectedStaleFilesCommand { get; }
+    public RelayCommand SelectAllStaleFilesCommand { get; }
     public RelayCommand ClearStaleFilesSelectionCommand { get; }
     public AsyncRelayCommand RefreshDeletionLogsCommand { get; }
+    public RelayCommand<CategoryStatItemViewModel?> ToggleCategoryFilterCommand { get; }
+    public RelayCommand ClearCategoryFilterCommand { get; }
+    public AsyncRelayCommand DeleteSelectedDrilldownFilesCommand { get; }
+    public RelayCommand ClearDrilldownSelectionCommand { get; }
+    public RelayCommand ShowAllWarningTypesCommand { get; }
+    public RelayCommand ShowAccessDeniedOnlyCommand { get; }
+    public RelayCommand HideReparsePointWarningsCommand { get; }
+    public RelayCommand<object?> OpenInExplorerCommand { get; }
+    public RelayCommand OpenExtensionFilesWindowCommand { get; }
+    public AsyncRelayCommand AnalyzeRecommendationsCommand { get; }
+    public RelayCommand<CleanupRuleSummaryItemViewModel?> ToggleRecommendationRuleFilterCommand { get; }
+    public RelayCommand ClearRecommendationRuleFilterCommand { get; }
+    public AsyncRelayCommand DeleteSelectedRecommendationsCommand { get; }
+    public RelayCommand SelectAllRecommendationsCommand { get; }
+    public RelayCommand ClearRecommendationsSelectionCommand { get; }
 
     public bool IsAdministrator { get; }
     public string PrivilegeBadgeText => IsAdministrator ? "관리자 권한" : "일반 권한";
@@ -265,8 +352,13 @@ public sealed class MainViewModel : ObservableObject
             if (SetProperty(ref _selectedFolder, value))
             {
                 _ = RefreshLargeFilesAsync();
+                _ = RefreshExtensionStatisticsAsync();
+                _ = RefreshDrilldownFilesAsync();
                 StartDuplicateAnalysisCommand.RaiseCanExecuteChanged();
                 ApplyStaleFilterCommand.RaiseCanExecuteChanged();
+                OpenExtensionFilesWindowCommand.RaiseCanExecuteChanged();
+                AnalyzeRecommendationsCommand.RaiseCanExecuteChanged();
+                OpenInExplorerCommand.RaiseCanExecuteChanged();
             }
         }
     }
@@ -428,6 +520,12 @@ public sealed class MainViewModel : ObservableObject
         private set => SetProperty(ref _duplicateProgressPercentage, value);
     }
 
+    public bool ExcludeProtectedPathsInDuplicates
+    {
+        get => _excludeProtectedPathsInDuplicates;
+        set => SetProperty(ref _excludeProtectedPathsInDuplicates, value);
+    }
+
     public string DuplicateStatusMessage
     {
         get => _duplicateStatusMessage;
@@ -490,19 +588,297 @@ public sealed class MainViewModel : ObservableObject
         private set => SetProperty(ref _deletionLogsSummary, value);
     }
 
+    public bool ExtensionStatsIncludeSubdirectories
+    {
+        get => _extensionStatsIncludeSubdirectories;
+        set
+        {
+            if (SetProperty(ref _extensionStatsIncludeSubdirectories, value))
+            {
+                _ = RefreshExtensionStatisticsAsync();
+                _ = RefreshDrilldownFilesAsync();
+            }
+        }
+    }
+
+    public FileCategory? SelectedCategoryFilter
+    {
+        get => _selectedCategoryFilter;
+        private set
+        {
+            if (SetProperty(ref _selectedCategoryFilter, value))
+            {
+                OnPropertyChanged(nameof(HasExtensionCategoryFilter));
+                OnPropertyChanged(nameof(HasActiveDrilldownFilter));
+                ClearCategoryFilterCommand.RaiseCanExecuteChanged();
+                ApplyExtensionCategoryFilter();
+            }
+        }
+    }
+
+    public ExtensionStatItemViewModel? SelectedExtensionStat
+    {
+        get => _selectedExtensionStat;
+        set
+        {
+            if (SetProperty(ref _selectedExtensionStat, value))
+            {
+                OnPropertyChanged(nameof(HasExtensionCategoryFilter));
+                OnPropertyChanged(nameof(HasActiveDrilldownFilter));
+                ClearCategoryFilterCommand.RaiseCanExecuteChanged();
+                _ = RefreshDrilldownFilesAsync();
+            }
+        }
+    }
+
+    public int SelectedDrilldownLimit
+    {
+        get => _selectedDrilldownLimit;
+        set
+        {
+            if (SetProperty(ref _selectedDrilldownLimit, value))
+            {
+                _ = RefreshDrilldownFilesAsync();
+            }
+        }
+    }
+
+    public bool IsDrilldownLoading
+    {
+        get => _isDrilldownLoading;
+        private set => SetProperty(ref _isDrilldownLoading, value);
+    }
+
+    public bool HasExtensionCategoryFilter => SelectedCategoryFilter.HasValue || SelectedExtensionStat is not null;
+    public bool HasActiveDrilldownFilter => SelectedCategoryFilter.HasValue || SelectedExtensionStat is not null;
+
+    public string ExtensionStatsSummary
+    {
+        get => _extensionStatsSummary;
+        private set => SetProperty(ref _extensionStatsSummary, value);
+    }
+
+    public string DrilldownFilterBadgeText
+    {
+        get => _drilldownFilterBadgeText;
+        private set => SetProperty(ref _drilldownFilterBadgeText, value);
+    }
+
+    public int SelectedDrilldownFilesCount => DrilldownFiles.Count(static f => f.IsSelectedForDeletion);
+    public long SelectedDrilldownFilesTotalBytes =>
+        DrilldownFiles.Where(static f => f.IsSelectedForDeletion).Sum(static f => f.SizeBytes);
+    public string SelectedDrilldownFilesSummary =>
+        $"선택: {SelectedDrilldownFilesCount:N0}개 ({ByteSizeFormatter.Format(SelectedDrilldownFilesTotalBytes)})";
+
+    public bool ShowAccessDeniedWarnings
+    {
+        get => _showAccessDeniedWarnings;
+        set
+        {
+            if (SetProperty(ref _showAccessDeniedWarnings, value))
+            {
+                ApplyWarningsFilter();
+            }
+        }
+    }
+
+    public bool ShowReparsePointWarnings
+    {
+        get => _showReparsePointWarnings;
+        set
+        {
+            if (SetProperty(ref _showReparsePointWarnings, value))
+            {
+                HideReparsePointWarningsCommand.RaiseCanExecuteChanged();
+                ApplyWarningsFilter();
+            }
+        }
+    }
+
+    public bool ShowPathOrIoWarnings
+    {
+        get => _showPathOrIoWarnings;
+        set
+        {
+            if (SetProperty(ref _showPathOrIoWarnings, value))
+            {
+                ApplyWarningsFilter();
+            }
+        }
+    }
+
+    public string WarningSearchText
+    {
+        get => _warningSearchText;
+        set
+        {
+            if (SetProperty(ref _warningSearchText, value))
+            {
+                ApplyWarningsFilter();
+            }
+        }
+    }
+
+    public int TotalWarningsCount => _allWarnings.Count;
+    public int AccessDeniedWarningsCount => _allWarnings.Count(static w => w.Reason == ScanSkipReason.AccessDenied);
+    public int ReparsePointWarningsCount => _allWarnings.Count(static w => w.Reason == ScanSkipReason.ReparsePoint);
+    public int PathOrIoWarningsCount => _allWarnings.Count(static w =>
+        w.Reason is ScanSkipReason.PathTooLong or ScanSkipReason.IoError or ScanSkipReason.NotFound or ScanSkipReason.Other);
+
+    public string AllWarningsFilterLabel => $"전체 ({TotalWarningsCount:N0})";
+    public string AccessDeniedFilterLabel => $"접근 거부 ({AccessDeniedWarningsCount:N0})";
+    public string ReparsePointFilterLabel => $"심볼릭링크/정션 ({ReparsePointWarningsCount:N0})";
+    public string PathOrIoFilterLabel => $"경로 길이/I/O 오류 ({PathOrIoWarningsCount:N0})";
+    public string WarningsFilterSummary => $"표시 중 {Warnings.Count:N0}건 / 전체 {TotalWarningsCount:N0}건";
+
+    public LargeFileItemViewModel? SelectedLargeFile
+    {
+        get => _selectedLargeFile;
+        set
+        {
+            if (SetProperty(ref _selectedLargeFile, value))
+            {
+                OpenInExplorerCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public DuplicateFileItemViewModel? SelectedDuplicateFile
+    {
+        get => _selectedDuplicateFile;
+        set
+        {
+            if (SetProperty(ref _selectedDuplicateFile, value))
+            {
+                OpenInExplorerCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public StaleFileItemViewModel? SelectedStaleFile
+    {
+        get => _selectedStaleFile;
+        set
+        {
+            if (SetProperty(ref _selectedStaleFile, value))
+            {
+                OpenInExplorerCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public CleanupRecommendationItemViewModel? SelectedRecommendation
+    {
+        get => _selectedRecommendation;
+        set
+        {
+            if (SetProperty(ref _selectedRecommendation, value))
+            {
+                OpenInExplorerCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public bool IsRecommendationsLoading
+    {
+        get => _isRecommendationsLoading;
+        private set
+        {
+            if (SetProperty(ref _isRecommendationsLoading, value))
+            {
+                AnalyzeRecommendationsCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public CleanupRuleKind? SelectedRecommendationRuleFilter
+    {
+        get => _selectedRecommendationRuleFilter;
+        private set
+        {
+            if (SetProperty(ref _selectedRecommendationRuleFilter, value))
+            {
+                OnPropertyChanged(nameof(HasRecommendationRuleFilter));
+                ClearRecommendationRuleFilterCommand.RaiseCanExecuteChanged();
+                ApplyRecommendationsFilter();
+            }
+        }
+    }
+
+    public bool HasRecommendationRuleFilter => SelectedRecommendationRuleFilter.HasValue;
+
+    public string RecommendationsSummary
+    {
+        get => _recommendationsSummary;
+        private set => SetProperty(ref _recommendationsSummary, value);
+    }
+
+    public bool HasFilteredRecommendations => FilteredRecommendations.Count > 0;
+    public int SelectedRecommendationsCount => FilteredRecommendations.Count(static r => r.IsSelectedForDeletion);
+    public long SelectedRecommendationsTotalBytes =>
+        FilteredRecommendations.Where(static r => r.IsSelectedForDeletion).Sum(static r => r.SizeBytes);
+    public string SelectedRecommendationsSummary =>
+        $"선택: {SelectedRecommendationsCount:N0}개 ({ByteSizeFormatter.Format(SelectedRecommendationsTotalBytes)})";
+
+    public bool AreAllRecommendationsSelected
+    {
+        get => FilteredRecommendations.Count > 0 && SelectedRecommendationsCount == FilteredRecommendations.Count;
+        set
+        {
+            if (IsDeleting || AreAllRecommendationsSelected == value)
+            {
+                return;
+            }
+
+            if (value)
+            {
+                SelectAllRecommendations();
+            }
+            else
+            {
+                ClearRecommendationsSelection();
+            }
+        }
+    }
+
+    public bool HasLargeFiles => LargeFiles.Count > 0;
     public int SelectedLargeFilesCount => LargeFiles.Count(static f => f.IsSelectedForDeletion);
+    public long SelectedLargeFilesTotalBytes =>
+        LargeFiles.Where(static f => f.IsSelectedForDeletion).Sum(static f => f.SizeBytes);
     public string SelectedLargeFilesSummary =>
-        SelectedLargeFilesCount == 0
-            ? "선택 없음"
-            : $"선택 {SelectedLargeFilesCount:N0}개 ({ByteSizeFormatter.Format(LargeFiles.Where(static f => f.IsSelectedForDeletion).Sum(static f => f.SizeBytes))})";
+        $"선택: {SelectedLargeFilesCount:N0}개 ({ByteSizeFormatter.Format(SelectedLargeFilesTotalBytes)})";
+
+    public bool AreAllLargeFilesSelected
+    {
+        get => LargeFiles.Count > 0 && SelectedLargeFilesCount == LargeFiles.Count;
+        set
+        {
+            if (IsDeleting || AreAllLargeFilesSelected == value)
+            {
+                return;
+            }
+
+            if (value)
+            {
+                SelectAllLargeFiles();
+            }
+            else
+            {
+                ClearLargeFilesSelection();
+            }
+        }
+    }
 
     public int SelectedDuplicateFilesCount =>
         DuplicateGroups.Sum(static g => g.SelectedFileCount);
 
+    public long SelectedDuplicateFilesTotalBytes =>
+        DuplicateGroups.SelectMany(static g => g.Files)
+            .Where(static f => f.IsSelectedForDeletion)
+            .Sum(static f => f.SizeBytes);
+
     public string SelectedDuplicateFilesSummary =>
-        SelectedDuplicateFilesCount == 0
-            ? "선택 없음"
-            : $"선택 {SelectedDuplicateFilesCount:N0}개 ({ByteSizeFormatter.Format(DuplicateGroups.SelectMany(static g => g.Files).Where(static f => f.IsSelectedForDeletion).Sum(static f => f.SizeBytes))})";
+        $"선택: {SelectedDuplicateFilesCount:N0}개 ({ByteSizeFormatter.Format(SelectedDuplicateFilesTotalBytes)})";
 
     public bool HasAllFilesSelectedInAnyDuplicateGroup =>
         DuplicateGroups.Any(static g => g.AreAllFilesSelected);
@@ -512,11 +888,33 @@ public sealed class MainViewModel : ObservableObject
             ? "경고: 한 중복 그룹의 모든 파일(원본 포함)이 삭제 대상으로 선택되었습니다. 최소 1개의 원본 파일을 남겨두세요."
             : string.Empty;
 
+    public bool HasStaleFiles => StaleFiles.Count > 0;
     public int SelectedStaleFilesCount => StaleFiles.Count(static f => f.IsSelectedForDeletion);
+    public long SelectedStaleFilesTotalBytes =>
+        StaleFiles.Where(static f => f.IsSelectedForDeletion).Sum(static f => f.SizeBytes);
     public string SelectedStaleFilesSummary =>
-        SelectedStaleFilesCount == 0
-            ? "선택 없음"
-            : $"선택 {SelectedStaleFilesCount:N0}개 ({ByteSizeFormatter.Format(StaleFiles.Where(static f => f.IsSelectedForDeletion).Sum(static f => f.SizeBytes))})";
+        $"선택: {SelectedStaleFilesCount:N0}개 ({ByteSizeFormatter.Format(SelectedStaleFilesTotalBytes)})";
+
+    public bool AreAllStaleFilesSelected
+    {
+        get => StaleFiles.Count > 0 && SelectedStaleFilesCount == StaleFiles.Count;
+        set
+        {
+            if (IsDeleting || AreAllStaleFilesSelected == value)
+            {
+                return;
+            }
+
+            if (value)
+            {
+                SelectAllStaleFiles();
+            }
+            else
+            {
+                ClearStaleFilesSelection();
+            }
+        }
+    }
 
     public string StatusMessage
     {
@@ -578,12 +976,17 @@ public sealed class MainViewModel : ObservableObject
         private set => SetProperty(ref _scannedVolumeSummary, value);
     }
 
-    public string WarningsTabHeader => $"스킵/경고 로그 ({Warnings.Count:N0})";
+    public string WarningsTabHeader =>
+        _allWarnings.Count == Warnings.Count
+            ? $"스킵/경고 로그 ({_allWarnings.Count:N0})"
+            : $"스킵/경고 로그 ({Warnings.Count:N0}/{_allWarnings.Count:N0})";
     public string LargeFilesTabHeader => $"대용량 파일 ({LargeFiles.Count:N0})";
     public string DuplicatesTabHeader => $"중복 파일 ({DuplicateGroups.Count:N0})";
     public string StaleFilesTabHeader => $"미사용 파일 ({StaleFiles.Count:N0})";
     public string OfflineSearchTabHeader => $"오프라인 검색 ({CatalogSearchResults.Count:N0})";
     public string DeletionLogsTabHeader => $"삭제 이력 ({DeletionLogs.Count:N0})";
+    public string ExtensionStatsTabHeader => $"확장자 통계 ({FilteredExtensionStats.Count:N0})";
+    public string RecommendationsTabHeader => $"정리 추천 ({FilteredRecommendations.Count:N0})";
 
     public void LoadDrives()
     {
@@ -677,6 +1080,9 @@ public sealed class MainViewModel : ObservableObject
         _staleCts?.Cancel();
         _largeFilesCts?.Cancel();
         _deleteCts?.Cancel();
+        _extensionStatsCts?.Cancel();
+        _drilldownCts?.Cancel();
+        _recommendationsCts?.Cancel();
     }
 
     public async Task StartScanAsync()
@@ -922,7 +1328,8 @@ public sealed class MainViewModel : ObservableObject
 
         try
         {
-            DuplicateAnalysisResult result = await _duplicateDetectionService.FindDuplicatesAsync(targetNode, progress, ct);
+            DuplicateAnalysisResult result = await _duplicateDetectionService
+                .FindDuplicatesAsync(targetNode, ExcludeProtectedPathsInDuplicates, progress, ct);
 
             DuplicateGroups.Clear();
             for (int i = 0; i < result.Groups.Count; i++)
@@ -934,17 +1341,18 @@ public sealed class MainViewModel : ObservableObject
             DuplicateProgressPercentage = 100;
             UpdateDuplicateTotalsSummary();
             DuplicateStatusMessage =
-                $"중복 분석 완료 ({result.Duration.TotalSeconds:0.0}초) — 1단계 후보 {result.Stage1CandidateCount:N0}개 → 2단계 {result.Stage2CandidateCount:N0}개 → 전체 해시 {result.Stage3HashedFileCount:N0}개 (오류 스킵 {result.SkippedErrorCount:N0}건)";
+                $"중복 분석 완료 ({result.Duration.TotalSeconds:0.0}초) — 보호 제외 {result.ExcludedProtectedFileCount:N0}개 · 캐시 적중 {result.CacheHitCount:N0}건 · 1단계 {result.Stage1CandidateCount:N0} → 2단계 {result.Stage2CandidateCount:N0} → 전체 해시 {result.Stage3HashedFileCount:N0} (오류 스킵 {result.SkippedErrorCount:N0}건)";
 
             if (result.Warnings.Count > 0)
             {
                 for (int i = 0; i < result.Warnings.Count; i++)
                 {
-                    Warnings.Add(new ScanWarningItemViewModel(result.Warnings[i]));
+                    _allWarnings.Add(new ScanWarningItemViewModel(result.Warnings[i]));
                 }
 
                 SkippedErrorCount += result.SkippedErrorCount;
-                OnPropertyChanged(nameof(WarningsTabHeader));
+                NotifyWarningCountsChanged();
+                ApplyWarningsFilter();
             }
 
             NotifyDuplicateSelectionChanged();
@@ -1069,6 +1477,142 @@ public sealed class MainViewModel : ObservableObject
         return ExecuteDeleteTargetsAsync(targets, extraWarningMessage: null);
     }
 
+    public Task DeleteSelectedDrilldownFilesAsync()
+    {
+        List<DeleteTarget> targets = DrilldownFiles
+            .Where(static f => f.IsSelectedForDeletion)
+            .Select(static f => new DeleteTarget(f.FullPath, f.SizeBytes))
+            .ToList();
+
+        return ExecuteDeleteTargetsAsync(targets, extraWarningMessage: null);
+    }
+
+    public Task DeleteSelectedRecommendationsAsync()
+    {
+        List<DeleteTarget> targets = FilteredRecommendations
+            .Where(static r => r.IsSelectedForDeletion)
+            .Select(static r => new DeleteTarget(r.FullPath, r.SizeBytes))
+            .ToList();
+
+        return ExecuteDeleteTargetsAsync(targets, extraWarningMessage: null);
+    }
+
+    public void OpenPathInExplorer(string fullPath, bool isDirectory)
+    {
+        if (IsViewingOfflineSnapshot)
+        {
+            StatusMessage = "오프라인 스냅샷이라 탐색기에서 열 수 없습니다.";
+            return;
+        }
+
+        if (_explorerService is null || string.IsNullOrWhiteSpace(fullPath))
+        {
+            return;
+        }
+
+        if (!_explorerService.TryOpenInExplorer(fullPath, isDirectory, out string? errorMessage) &&
+            !string.IsNullOrWhiteSpace(errorMessage))
+        {
+            StatusMessage = errorMessage;
+        }
+    }
+
+    public ExtensionFilesWindowViewModel? OpenCategoryFilesWindow(CategoryStatItemViewModel? categoryItem)
+    {
+        if (categoryItem is null)
+        {
+            return null;
+        }
+
+        return OpenExtensionFilesWindowCore(categoryItem.Category, extensionFilter: null);
+    }
+
+    public ExtensionFilesWindowViewModel? OpenExtensionFilesWindow(ExtensionStatItemViewModel? extensionItem)
+    {
+        if (extensionItem is null)
+        {
+            return null;
+        }
+
+        return OpenExtensionFilesWindowCore(categoryFilter: null, extensionItem.Extension);
+    }
+
+    public async Task RefreshRecommendationsAsync()
+    {
+        if (_recommendationService is null)
+        {
+            return;
+        }
+
+        FileNode? targetNode = _currentScanResult?.RootNode ?? SelectedFolder?.Node;
+        if (targetNode is null)
+        {
+            RecommendationRuleSummaries.Clear();
+            _allRecommendations.Clear();
+            FilteredRecommendations.Clear();
+            RecommendationsSummary = "스캔 완료 후 안전한 정리 추천 항목이 표시됩니다.";
+            NotifyRecommendationsSelectionChanged();
+            OnPropertyChanged(nameof(RecommendationsTabHeader));
+            return;
+        }
+
+        _recommendationsCts?.Cancel();
+        _recommendationsCts?.Dispose();
+        _recommendationsCts = new CancellationTokenSource();
+        CancellationToken ct = _recommendationsCts.Token;
+
+        IsRecommendationsLoading = true;
+        RecommendationsSummary = "규칙 기반 정리 추천 항목 분석 중...";
+
+        try
+        {
+            CleanupRecommendationReport report = await _recommendationService
+                .AnalyzeAsync(targetNode, referenceTimeUtc: null, maxItems: 1000, cancellationToken: ct);
+
+            if (ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            RecommendationRuleSummaries.Clear();
+            for (int i = 0; i < report.RuleSummaries.Count; i++)
+            {
+                var summaryVm = new CleanupRuleSummaryItemViewModel(report.RuleSummaries[i])
+                {
+                    IsSelectedFilter = SelectedRecommendationRuleFilter.HasValue &&
+                                       report.RuleSummaries[i].RuleKind == SelectedRecommendationRuleFilter.Value
+                };
+                RecommendationRuleSummaries.Add(summaryVm);
+            }
+
+            _allRecommendations.Clear();
+            for (int i = 0; i < report.Items.Count; i++)
+            {
+                _allRecommendations.Add(new CleanupRecommendationItemViewModel(
+                    report.Items[i],
+                    NotifyRecommendationsSelectionChanged));
+            }
+
+            ApplyRecommendationsFilter();
+
+            RecommendationsSummary = report.TotalRecommendedFiles == 0
+                ? $"추천 정리 항목 없음 (보호 경로 {report.ExcludedProtectedFilesCount:N0}개 자동 제외)"
+                : $"총 추천 {report.TotalRecommendedFiles:N0}개 · 확보 가능 {ByteSizeFormatter.Format(report.TotalReclaimableBytes)} (보호 경로 {report.ExcludedProtectedFilesCount:N0}개 자동 제외)";
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded
+        }
+        catch (Exception ex)
+        {
+            RecommendationsSummary = $"정리 추천 분석 실패: {ex.Message}";
+        }
+        finally
+        {
+            IsRecommendationsLoading = false;
+        }
+    }
+
     public async Task RefreshDeletionLogsAsync()
     {
         if (_cleanupService is null)
@@ -1111,20 +1655,20 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private async Task ExecuteDeleteTargetsAsync(
+    private async Task<IReadOnlyList<string>> ExecuteDeleteTargetsAsync(
         IReadOnlyList<DeleteTarget> targets,
         string? extraWarningMessage)
     {
         if (_cleanupService is null || targets.Count == 0)
         {
-            return;
+            return Array.Empty<string>();
         }
 
         // Offline safety guard: block deletion while inspecting an offline snapshot.
         if (IsViewingOfflineSnapshot)
         {
             StatusMessage = "오프라인 스냅샷을 조회 중일 때는 삭제할 수 없습니다.";
-            return;
+            return Array.Empty<string>();
         }
 
         DeletePreview preview = _cleanupService.PrepareDeletePreview(targets);
@@ -1133,7 +1677,7 @@ public sealed class MainViewModel : ObservableObject
         // Require explicit user confirmation modal before touching the Recycle Bin.
         if (_confirmDeleteDialog is null)
         {
-            return;
+            return Array.Empty<string>();
         }
 
         bool confirmed = _confirmDeleteDialog(confirmationVm);
@@ -1142,7 +1686,7 @@ public sealed class MainViewModel : ObservableObject
             StatusMessage = preview.AllowedTargets.Count == 0 && preview.HasProtectedTargets
                 ? $"선택한 {preview.BlockedProtectedTargets.Count}개 항목이 모두 보호 경로여서 삭제가 차단되었습니다."
                 : "사용자가 휴지통 이동을 취소했습니다.";
-            return;
+            return Array.Empty<string>();
         }
 
         _deleteCts?.Dispose();
@@ -1174,15 +1718,19 @@ public sealed class MainViewModel : ObservableObject
 
             StatusMessage =
                 $"휴지통 이동 완료 — 성공 {batchResult.SucceededCount:N0}건 ({ByteSizeFormatter.Format(batchResult.ReclaimedBytes)} 확보), 보호 차단 {batchResult.BlockedProtectedCount:N0}건, 실패 {batchResult.FailedCount:N0}건";
+
+            return batchResult.DeletedPaths;
         }
         catch (OperationCanceledException)
         {
             await RefreshDeletionLogsAsync();
             StatusMessage = "휴지통 이동 작업이 취소되었습니다.";
+            return Array.Empty<string>();
         }
         catch (Exception ex)
         {
             StatusMessage = $"휴지통 이동 실패: {ex.Message}";
+            return Array.Empty<string>();
         }
         finally
         {
@@ -1284,6 +1832,26 @@ public sealed class MainViewModel : ObservableObject
 
         NotifyStaleSelectionChanged();
         OnPropertyChanged(nameof(StaleFilesTabHeader));
+
+        // 5. Remove deleted items immediately from DrilldownFiles & Recommendations, then recompute stats
+        for (int i = DrilldownFiles.Count - 1; i >= 0; i--)
+        {
+            if (deletedSet.Contains(DrilldownFiles[i].FullPath))
+            {
+                DrilldownFiles.RemoveAt(i);
+            }
+        }
+        NotifyDrilldownSelectionChanged();
+
+        _allRecommendations.RemoveAll(r => deletedSet.Contains(r.FullPath));
+        ApplyRecommendationsFilter();
+
+        _ = RefreshExtensionStatisticsAsync();
+        _ = RefreshDrilldownFilesAsync();
+        if (_recommendationService is not null)
+        {
+            _ = RefreshRecommendationsAsync();
+        }
     }
 
     private static FolderTreeItemViewModel? FindFolderTreeItem(FolderTreeItemViewModel root, string? targetPath)
@@ -1338,15 +1906,50 @@ public sealed class MainViewModel : ObservableObject
 
     private void AutoSelectDuplicateCopies()
     {
-        SelectedDuplicateGroup?.SelectCopiesKeepingFirst();
+        _isBulkUpdatingSelection = true;
+        try
+        {
+            SelectedDuplicateGroup?.SelectCopiesKeepingFirst();
+        }
+        finally
+        {
+            _isBulkUpdatingSelection = false;
+        }
+
         NotifyDuplicateSelectionChanged();
+    }
+
+    private void SelectAllLargeFiles()
+    {
+        _isBulkUpdatingSelection = true;
+        try
+        {
+            for (int i = 0; i < LargeFiles.Count; i++)
+            {
+                LargeFiles[i].IsSelectedForDeletion = true;
+            }
+        }
+        finally
+        {
+            _isBulkUpdatingSelection = false;
+        }
+
+        NotifyLargeFilesSelectionChanged();
     }
 
     private void ClearLargeFilesSelection()
     {
-        for (int i = 0; i < LargeFiles.Count; i++)
+        _isBulkUpdatingSelection = true;
+        try
         {
-            LargeFiles[i].IsSelectedForDeletion = false;
+            for (int i = 0; i < LargeFiles.Count; i++)
+            {
+                LargeFiles[i].IsSelectedForDeletion = false;
+            }
+        }
+        finally
+        {
+            _isBulkUpdatingSelection = false;
         }
 
         NotifyLargeFilesSelectionChanged();
@@ -1354,38 +1957,119 @@ public sealed class MainViewModel : ObservableObject
 
     private void ClearDuplicateFilesSelection()
     {
-        for (int i = 0; i < DuplicateGroups.Count; i++)
+        _isBulkUpdatingSelection = true;
+        try
         {
-            for (int j = 0; j < DuplicateGroups[i].Files.Count; j++)
+            for (int i = 0; i < DuplicateGroups.Count; i++)
             {
-                DuplicateGroups[i].Files[j].IsSelectedForDeletion = false;
+                for (int j = 0; j < DuplicateGroups[i].Files.Count; j++)
+                {
+                    DuplicateGroups[i].Files[j].IsSelectedForDeletion = false;
+                }
             }
+        }
+        finally
+        {
+            _isBulkUpdatingSelection = false;
         }
 
         NotifyDuplicateSelectionChanged();
     }
 
-    private void ClearStaleFilesSelection()
+    private void SelectAllStaleFiles()
     {
-        for (int i = 0; i < StaleFiles.Count; i++)
+        _isBulkUpdatingSelection = true;
+        try
         {
-            StaleFiles[i].IsSelectedForDeletion = false;
+            for (int i = 0; i < StaleFiles.Count; i++)
+            {
+                StaleFiles[i].IsSelectedForDeletion = true;
+            }
+        }
+        finally
+        {
+            _isBulkUpdatingSelection = false;
         }
 
         NotifyStaleSelectionChanged();
     }
 
+    private void ClearStaleFilesSelection()
+    {
+        _isBulkUpdatingSelection = true;
+        try
+        {
+            for (int i = 0; i < StaleFiles.Count; i++)
+            {
+                StaleFiles[i].IsSelectedForDeletion = false;
+            }
+        }
+        finally
+        {
+            _isBulkUpdatingSelection = false;
+        }
+
+        NotifyStaleSelectionChanged();
+    }
+
+    private void ClearDrilldownSelection()
+    {
+        _isBulkUpdatingSelection = true;
+        try
+        {
+            for (int i = 0; i < DrilldownFiles.Count; i++)
+            {
+                DrilldownFiles[i].IsSelectedForDeletion = false;
+            }
+        }
+        finally
+        {
+            _isBulkUpdatingSelection = false;
+        }
+
+        NotifyDrilldownSelectionChanged();
+    }
+
+    private void NotifyDrilldownSelectionChanged()
+    {
+        if (_isBulkUpdatingSelection)
+        {
+            return;
+        }
+
+        OnPropertyChanged(nameof(SelectedDrilldownFilesCount));
+        OnPropertyChanged(nameof(SelectedDrilldownFilesTotalBytes));
+        OnPropertyChanged(nameof(SelectedDrilldownFilesSummary));
+        DeleteSelectedDrilldownFilesCommand.RaiseCanExecuteChanged();
+        ClearDrilldownSelectionCommand.RaiseCanExecuteChanged();
+    }
+
     private void NotifyLargeFilesSelectionChanged()
     {
+        if (_isBulkUpdatingSelection)
+        {
+            return;
+        }
+
+        OnPropertyChanged(nameof(HasLargeFiles));
         OnPropertyChanged(nameof(SelectedLargeFilesCount));
+        OnPropertyChanged(nameof(SelectedLargeFilesTotalBytes));
         OnPropertyChanged(nameof(SelectedLargeFilesSummary));
+        OnPropertyChanged(nameof(AreAllLargeFilesSelected));
         DeleteSelectedLargeFilesCommand.RaiseCanExecuteChanged();
+        SelectAllLargeFilesCommand.RaiseCanExecuteChanged();
         ClearLargeFilesSelectionCommand.RaiseCanExecuteChanged();
     }
 
     private void NotifyDuplicateSelectionChanged()
     {
+        if (_isBulkUpdatingSelection)
+        {
+            return;
+        }
+
         OnPropertyChanged(nameof(SelectedDuplicateFilesCount));
+        OnPropertyChanged(nameof(SelectedDuplicateFilesTotalBytes));
         OnPropertyChanged(nameof(SelectedDuplicateFilesSummary));
         OnPropertyChanged(nameof(HasAllFilesSelectedInAnyDuplicateGroup));
         OnPropertyChanged(nameof(DuplicateAllSelectedWarningText));
@@ -1395,9 +2079,18 @@ public sealed class MainViewModel : ObservableObject
 
     private void NotifyStaleSelectionChanged()
     {
+        if (_isBulkUpdatingSelection)
+        {
+            return;
+        }
+
+        OnPropertyChanged(nameof(HasStaleFiles));
         OnPropertyChanged(nameof(SelectedStaleFilesCount));
+        OnPropertyChanged(nameof(SelectedStaleFilesTotalBytes));
         OnPropertyChanged(nameof(SelectedStaleFilesSummary));
+        OnPropertyChanged(nameof(AreAllStaleFilesSelected));
         DeleteSelectedStaleFilesCommand.RaiseCanExecuteChanged();
+        SelectAllStaleFilesCommand.RaiseCanExecuteChanged();
         ClearStaleFilesSelectionCommand.RaiseCanExecuteChanged();
     }
 
@@ -1440,6 +2133,207 @@ public sealed class MainViewModel : ObservableObject
     private bool CanDeleteSelectedLargeFiles() => CanDeleteCommon() && SelectedLargeFilesCount > 0;
     private bool CanDeleteSelectedDuplicateFiles() => CanDeleteCommon() && SelectedDuplicateFilesCount > 0;
     private bool CanDeleteSelectedStaleFiles() => CanDeleteCommon() && SelectedStaleFilesCount > 0;
+    private bool CanDeleteSelectedDrilldownFiles() => CanDeleteCommon() && SelectedDrilldownFilesCount > 0;
+    private bool CanDeleteSelectedRecommendations() => CanDeleteCommon() && SelectedRecommendationsCount > 0;
+    private bool CanAnalyzeRecommendations() => _recommendationService is not null && !IsRecommendationsLoading && !IsScanning && (_currentScanResult?.RootNode ?? SelectedFolder?.Node) is not null;
+    private bool CanOpenExtensionFilesWindow() => (SelectedFolder?.Node ?? _currentScanResult?.RootNode) is not null;
+
+    private bool CanOpenTargetInExplorer(object? parameter)
+    {
+        if (_explorerService is null)
+        {
+            return false;
+        }
+
+        return TryExtractExplorerTarget(parameter, out _, out _);
+    }
+
+    private void OpenTargetInExplorer(object? parameter)
+    {
+        if (IsViewingOfflineSnapshot)
+        {
+            StatusMessage = "오프라인 스냅샷이라 탐색기에서 열 수 없습니다.";
+            return;
+        }
+
+        if (TryExtractExplorerTarget(parameter, out string? fullPath, out bool isDirectory) &&
+            !string.IsNullOrWhiteSpace(fullPath))
+        {
+            OpenPathInExplorer(fullPath, isDirectory);
+        }
+    }
+
+    private bool TryExtractExplorerTarget(object? parameter, out string? fullPath, out bool isDirectory)
+    {
+        switch (parameter)
+        {
+            case FolderTreeItemViewModel folder when folder.Node is not null:
+                fullPath = folder.FullPath;
+                isDirectory = true;
+                return true;
+            case LargeFileItemViewModel largeFile:
+                fullPath = largeFile.FullPath;
+                isDirectory = false;
+                return true;
+            case DuplicateFileItemViewModel dupFile:
+                fullPath = dupFile.FullPath;
+                isDirectory = false;
+                return true;
+            case StaleFileItemViewModel staleFile:
+                fullPath = staleFile.FullPath;
+                isDirectory = false;
+                return true;
+            case CleanupRecommendationItemViewModel rec:
+                fullPath = rec.FullPath;
+                isDirectory = false;
+                return true;
+            case FilteredFileItemViewModel filtered:
+                fullPath = filtered.FullPath;
+                isDirectory = false;
+                return true;
+            case string path when !string.IsNullOrWhiteSpace(path):
+                fullPath = path;
+                isDirectory = false;
+                return true;
+            default:
+                fullPath = null;
+                isDirectory = false;
+                return false;
+        }
+    }
+
+    private void OpenSelectedExtensionOrCategoryWindow()
+    {
+        if (SelectedExtensionStat is not null)
+        {
+            OpenExtensionFilesWindowCore(categoryFilter: null, SelectedExtensionStat.Extension);
+        }
+        else
+        {
+            OpenExtensionFilesWindowCore(SelectedCategoryFilter, extensionFilter: null);
+        }
+    }
+
+    private ExtensionFilesWindowViewModel? OpenExtensionFilesWindowCore(
+        FileCategory? categoryFilter,
+        string? extensionFilter)
+    {
+        if ((SelectedFolder?.Node ?? _currentScanResult?.RootNode) is null)
+        {
+            return null;
+        }
+
+        var windowVm = new ExtensionFilesWindowViewModel(
+            targetRootProvider: () => SelectedFolder?.Node ?? _currentScanResult?.RootNode,
+            categoryFilter: categoryFilter,
+            extensionFilter: extensionFilter,
+            includeSubdirectories: ExtensionStatsIncludeSubdirectories,
+            analysisService: _analysisService,
+            isOfflineSnapshotProvider: () => IsViewingOfflineSnapshot,
+            deleteTargetsAsync: targets => ExecuteDeleteTargetsAsync(targets, extraWarningMessage: null),
+            openInExplorer: OpenPathInExplorer);
+
+        _ = windowVm.LoadAsync();
+        _openExtensionFilesWindow?.Invoke(windowVm);
+        return windowVm;
+    }
+
+    private void ToggleRecommendationRuleFilter(CleanupRuleSummaryItemViewModel? clickedRule)
+    {
+        if (clickedRule is null)
+        {
+            return;
+        }
+
+        SelectedRecommendationRuleFilter = SelectedRecommendationRuleFilter == clickedRule.RuleKind
+            ? null
+            : clickedRule.RuleKind;
+    }
+
+    private void ClearRecommendationRuleFilter()
+    {
+        SelectedRecommendationRuleFilter = null;
+    }
+
+    /// <summary>
+    /// Selects ONLY the currently visible items in <see cref="FilteredRecommendations"/>
+    /// so hidden items filtered out by rule type are never accidentally checked.
+    /// </summary>
+    private void SelectAllRecommendations()
+    {
+        _isBulkUpdatingSelection = true;
+        try
+        {
+            for (int i = 0; i < FilteredRecommendations.Count; i++)
+            {
+                FilteredRecommendations[i].IsSelectedForDeletion = true;
+            }
+        }
+        finally
+        {
+            _isBulkUpdatingSelection = false;
+        }
+
+        NotifyRecommendationsSelectionChanged();
+    }
+
+    private void ClearRecommendationsSelection()
+    {
+        _isBulkUpdatingSelection = true;
+        try
+        {
+            for (int i = 0; i < FilteredRecommendations.Count; i++)
+            {
+                FilteredRecommendations[i].IsSelectedForDeletion = false;
+            }
+        }
+        finally
+        {
+            _isBulkUpdatingSelection = false;
+        }
+
+        NotifyRecommendationsSelectionChanged();
+    }
+
+    private void ApplyRecommendationsFilter()
+    {
+        for (int i = 0; i < RecommendationRuleSummaries.Count; i++)
+        {
+            RecommendationRuleSummaries[i].IsSelectedFilter =
+                SelectedRecommendationRuleFilter.HasValue &&
+                RecommendationRuleSummaries[i].RuleKind == SelectedRecommendationRuleFilter.Value;
+        }
+
+        FilteredRecommendations.Clear();
+        for (int i = 0; i < _allRecommendations.Count; i++)
+        {
+            CleanupRecommendationItemViewModel item = _allRecommendations[i];
+            if (!SelectedRecommendationRuleFilter.HasValue || item.RuleKind == SelectedRecommendationRuleFilter.Value)
+            {
+                FilteredRecommendations.Add(item);
+            }
+        }
+
+        NotifyRecommendationsSelectionChanged();
+        OnPropertyChanged(nameof(RecommendationsTabHeader));
+    }
+
+    private void NotifyRecommendationsSelectionChanged()
+    {
+        if (_isBulkUpdatingSelection)
+        {
+            return;
+        }
+
+        OnPropertyChanged(nameof(HasFilteredRecommendations));
+        OnPropertyChanged(nameof(SelectedRecommendationsCount));
+        OnPropertyChanged(nameof(SelectedRecommendationsTotalBytes));
+        OnPropertyChanged(nameof(SelectedRecommendationsSummary));
+        OnPropertyChanged(nameof(AreAllRecommendationsSelected));
+        DeleteSelectedRecommendationsCommand.RaiseCanExecuteChanged();
+        SelectAllRecommendationsCommand.RaiseCanExecuteChanged();
+        ClearRecommendationsSelectionCommand.RaiseCanExecuteChanged();
+    }
 
     private async Task SaveScanResultToCatalogInternalAsync(ScanResult result, CancellationToken cancellationToken)
     {
@@ -1484,14 +2378,28 @@ public sealed class MainViewModel : ObservableObject
 
         RootFolders.Clear();
         LargeFiles.Clear();
+        _allWarnings.Clear();
         Warnings.Clear();
         DuplicateGroups.Clear();
         SelectedDuplicateGroup = null;
         StaleFiles.Clear();
+        ExtensionCategories.Clear();
+        _allExtensionStats.Clear();
+        FilteredExtensionStats.Clear();
+        DrilldownFiles.Clear();
+        RecommendationRuleSummaries.Clear();
+        _allRecommendations.Clear();
+        FilteredRecommendations.Clear();
+        SelectedRecommendationRuleFilter = null;
+        SelectedCategoryFilter = null;
+        SelectedExtensionStat = null;
         SelectedFolder = null;
 
         SelectedFolderSummary = "스캔 진행 중...";
         ScannedVolumeSummary = $"대상: {targetPath}";
+        ExtensionStatsSummary = "스캔 진행 중...";
+        RecommendationsSummary = "스캔 진행 중...";
+        DrilldownFilterBadgeText = "스캔 완료 후 카테고리 또는 확장자를 선택하세요.";
         DuplicateTotalWastedText = "총 낭비 용량: 0 B";
         DuplicateStatusMessage = "스캔 완료 후 중복 분석을 실행할 수 있습니다.";
         StaleFilesSummary = "스캔 완료 후 미사용 파일 필터를 실행할 수 있습니다.";
@@ -1499,10 +2407,15 @@ public sealed class MainViewModel : ObservableObject
         NotifyLargeFilesSelectionChanged();
         NotifyDuplicateSelectionChanged();
         NotifyStaleSelectionChanged();
-        OnPropertyChanged(nameof(WarningsTabHeader));
+        NotifyDrilldownSelectionChanged();
+        NotifyWarningCountsChanged();
+        ApplyWarningsFilter();
         OnPropertyChanged(nameof(LargeFilesTabHeader));
         OnPropertyChanged(nameof(DuplicatesTabHeader));
         OnPropertyChanged(nameof(StaleFilesTabHeader));
+        OnPropertyChanged(nameof(ExtensionStatsTabHeader));
+        OnPropertyChanged(nameof(RecommendationsTabHeader));
+        NotifyRecommendationsSelectionChanged();
         RaiseAllCommandStates();
     }
 
@@ -1529,7 +2442,7 @@ public sealed class MainViewModel : ObservableObject
         };
 
         DuplicateStatusMessage =
-            $"{stageLabel} ({update.ProcessedCount:N0}/{update.TotalCount:N0}) · 오류 스킵 {update.SkippedErrorCount:N0}건 — {update.CurrentPath}";
+            $"{stageLabel} ({update.ProcessedCount:N0}/{update.TotalCount:N0}) · 캐시 적중 {update.CacheHitCount:N0}건 · 보호 제외 {update.ExcludedProtectedFileCount:N0}개 · 오류 스킵 {update.SkippedErrorCount:N0}건 — {update.CurrentPath}";
     }
 
     private void ApplyScanResult(ScanResult result, bool isOfflineSnapshot)
@@ -1553,12 +2466,13 @@ public sealed class MainViewModel : ObservableObject
         ScannedVolumeSummary =
             $"{volumeSummary} | 총 {ByteSizeFormatter.Format(result.TotalBytes)} · 파일 {result.TotalFiles:N0}개 · 폴더 {result.TotalDirectories:N0}개";
 
-        Warnings.Clear();
+        _allWarnings.Clear();
         for (int i = 0; i < result.Warnings.Count; i++)
         {
-            Warnings.Add(new ScanWarningItemViewModel(result.Warnings[i]));
+            _allWarnings.Add(new ScanWarningItemViewModel(result.Warnings[i]));
         }
-        OnPropertyChanged(nameof(WarningsTabHeader));
+        NotifyWarningCountsChanged();
+        ApplyWarningsFilter();
 
         DuplicateGroups.Clear();
         SelectedDuplicateGroup = null;
@@ -1583,6 +2497,11 @@ public sealed class MainViewModel : ObservableObject
         };
         RootFolders.Add(rootItem);
         SelectedFolder = rootItem;
+
+        if (_recommendationService is not null)
+        {
+            _ = RefreshRecommendationsAsync();
+        }
 
         StatusMessage =
             $"스캔 완료 ({result.Duration.TotalSeconds:0.0}초) — 파일 {result.TotalFiles:N0}개, 오류 스킵 {result.SkippedErrorCount:N0}건, 링크 스킵 {result.SkippedReparsePointCount:N0}건";
@@ -1640,6 +2559,312 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(LargeFilesTabHeader));
     }
 
+    public async Task RefreshExtensionStatisticsAsync()
+    {
+        _extensionStatsCts?.Cancel();
+        _extensionStatsCts?.Dispose();
+        _extensionStatsCts = new CancellationTokenSource();
+        CancellationToken ct = _extensionStatsCts.Token;
+
+        FolderTreeItemViewModel? folder = SelectedFolder;
+        if (folder is null || folder.Node is null)
+        {
+            ExtensionCategories.Clear();
+            _allExtensionStats.Clear();
+            FilteredExtensionStats.Clear();
+            SelectedCategoryFilter = null;
+            ExtensionStatsSummary = "폴더를 선택하면 확장자·카테고리 통계가 표시됩니다.";
+            OnPropertyChanged(nameof(ExtensionStatsTabHeader));
+            return;
+        }
+
+        FileNode node = folder.Node;
+        bool includeSubdirectories = ExtensionStatsIncludeSubdirectories;
+
+        try
+        {
+            ExtensionStatisticsReport report = await _analysisService.AnalyzeExtensionsAsync(
+                node,
+                includeSubdirectories,
+                ct);
+
+            if (ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            ExtensionCategories.Clear();
+            for (int i = 0; i < report.Categories.Count; i++)
+            {
+                var catVm = new CategoryStatItemViewModel(report.Categories[i])
+                {
+                    IsSelectedFilter = SelectedCategoryFilter.HasValue &&
+                                       report.Categories[i].Category == SelectedCategoryFilter.Value
+                };
+                ExtensionCategories.Add(catVm);
+            }
+
+            // Clear stale category filter if that category no longer exists after deletion/navigation
+            if (SelectedCategoryFilter.HasValue &&
+                !ExtensionCategories.Any(c => c.Category == SelectedCategoryFilter.Value))
+            {
+                _selectedCategoryFilter = null;
+                OnPropertyChanged(nameof(SelectedCategoryFilter));
+                OnPropertyChanged(nameof(HasExtensionCategoryFilter));
+                ClearCategoryFilterCommand.RaiseCanExecuteChanged();
+            }
+
+            _allExtensionStats.Clear();
+            for (int i = 0; i < report.Extensions.Count; i++)
+            {
+                _allExtensionStats.Add(new ExtensionStatItemViewModel(report.Extensions[i]));
+            }
+
+            if (_selectedExtensionStat is not null)
+            {
+                string previousExt = _selectedExtensionStat.Extension;
+                _selectedExtensionStat = _allExtensionStats.FirstOrDefault(
+                    e => e.Extension.Equals(previousExt, StringComparison.OrdinalIgnoreCase));
+                OnPropertyChanged(nameof(SelectedExtensionStat));
+                OnPropertyChanged(nameof(HasExtensionCategoryFilter));
+                OnPropertyChanged(nameof(HasActiveDrilldownFilter));
+                ClearCategoryFilterCommand.RaiseCanExecuteChanged();
+            }
+
+            ApplyExtensionCategoryFilter();
+
+            string scopeText = includeSubdirectories ? "하위 폴더 포함" : "현재 폴더만";
+            string filterText = SelectedCategoryFilter.HasValue
+                ? $" · 필터: {FileCategoryVisualMetadata.GetDisplayName(SelectedCategoryFilter.Value)}"
+                : " · 전체 카테고리";
+
+            ExtensionStatsSummary =
+                $"{node.Name} ({scopeText}) — 파일 {report.TotalFiles:N0}개 · 총 {ByteSizeFormatter.Format(report.TotalBytes)} · 확장자 {report.Extensions.Count:N0}종{filterText}";
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by newer folder selection or toggle
+        }
+    }
+
+    private void ToggleCategoryFilter(CategoryStatItemViewModel? clickedCategory)
+    {
+        if (clickedCategory is null)
+        {
+            return;
+        }
+
+        // Switching category filter clears specific extension selection so drilldown focuses on the category
+        _selectedExtensionStat = null;
+        OnPropertyChanged(nameof(SelectedExtensionStat));
+
+        FileCategory? nextFilter = SelectedCategoryFilter == clickedCategory.Category
+            ? null
+            : clickedCategory.Category;
+
+        SelectedCategoryFilter = nextFilter;
+
+        UpdateExtensionStatsSummaryFilterSuffix();
+        _ = RefreshDrilldownFilesAsync();
+
+        // Single-clicking a category card immediately opens/updates the standalone filtered file window
+        if (nextFilter.HasValue && _openExtensionFilesWindow is not null)
+        {
+            OpenExtensionFilesWindowCore(nextFilter.Value, extensionFilter: null);
+        }
+    }
+
+    private void ClearCategoryFilter()
+    {
+        _selectedExtensionStat = null;
+        OnPropertyChanged(nameof(SelectedExtensionStat));
+        SelectedCategoryFilter = null;
+        UpdateExtensionStatsSummaryFilterSuffix();
+        _ = RefreshDrilldownFilesAsync();
+    }
+
+    public async Task RefreshDrilldownFilesAsync()
+    {
+        _drilldownCts?.Cancel();
+        _drilldownCts?.Dispose();
+        _drilldownCts = new CancellationTokenSource();
+        CancellationToken ct = _drilldownCts.Token;
+
+        FolderTreeItemViewModel? folder = SelectedFolder;
+        if (folder is null || folder.Node is null)
+        {
+            DrilldownFiles.Clear();
+            DrilldownFilterBadgeText = "폴더를 선택하면 드릴다운 파일 목록을 볼 수 있습니다.";
+            NotifyDrilldownSelectionChanged();
+            return;
+        }
+
+        string? extFilter = SelectedExtensionStat?.Extension;
+        FileCategory? categoryFilter = extFilter is null ? SelectedCategoryFilter : null;
+
+        if (!categoryFilter.HasValue && string.IsNullOrWhiteSpace(extFilter))
+        {
+            DrilldownFiles.Clear();
+            DrilldownFilterBadgeText = "카테고리 카드 또는 확장자 행을 클릭하면 해당 파일 목록이 표시됩니다.";
+            NotifyDrilldownSelectionChanged();
+            return;
+        }
+
+        IsDrilldownLoading = true;
+        DrilldownFilterBadgeText = "해당 조건의 대용량 파일 목록을 불러오는 중...";
+
+        try
+        {
+            FilteredFilesResult result = await _analysisService.GetFilesByFilterAsync(
+                targetRoot: folder.Node,
+                category: categoryFilter,
+                extension: extFilter,
+                includeSubdirectories: ExtensionStatsIncludeSubdirectories,
+                maxCount: SelectedDrilldownLimit,
+                cancellationToken: ct);
+
+            if (ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            DrilldownFiles.Clear();
+            for (int i = 0; i < result.Files.Count; i++)
+            {
+                DrilldownFiles.Add(new FilteredFileItemViewModel(result.Files[i], NotifyDrilldownSelectionChanged));
+            }
+
+            string filterLabel = extFilter is not null
+                ? $"확장자: {extFilter}"
+                : $"카테고리: {FileCategoryVisualMetadata.GetDisplayName(categoryFilter!.Value)}";
+
+            DrilldownFilterBadgeText = result.TotalMatchingCount == 0
+                ? $"{filterLabel} — 일치하는 파일 없음"
+                : $"{filterLabel} — 전체 {result.TotalMatchingCount:N0}개 중 용량 상위 {result.Files.Count:N0}개 표시 (합계 {ByteSizeFormatter.Format(result.TotalMatchingBytes)})";
+
+            NotifyDrilldownSelectionChanged();
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by newer selection
+        }
+        finally
+        {
+            IsDrilldownLoading = false;
+        }
+    }
+
+    private void ShowAllWarningTypes()
+    {
+        _showAccessDeniedWarnings = true;
+        _showReparsePointWarnings = true;
+        _showPathOrIoWarnings = true;
+        OnPropertyChanged(nameof(ShowAccessDeniedWarnings));
+        OnPropertyChanged(nameof(ShowReparsePointWarnings));
+        OnPropertyChanged(nameof(ShowPathOrIoWarnings));
+        HideReparsePointWarningsCommand.RaiseCanExecuteChanged();
+        ApplyWarningsFilter();
+    }
+
+    private void ShowAccessDeniedOnly()
+    {
+        _showAccessDeniedWarnings = true;
+        _showReparsePointWarnings = false;
+        _showPathOrIoWarnings = false;
+        OnPropertyChanged(nameof(ShowAccessDeniedWarnings));
+        OnPropertyChanged(nameof(ShowReparsePointWarnings));
+        OnPropertyChanged(nameof(ShowPathOrIoWarnings));
+        HideReparsePointWarningsCommand.RaiseCanExecuteChanged();
+        ApplyWarningsFilter();
+    }
+
+    private void NotifyWarningCountsChanged()
+    {
+        OnPropertyChanged(nameof(TotalWarningsCount));
+        OnPropertyChanged(nameof(AccessDeniedWarningsCount));
+        OnPropertyChanged(nameof(ReparsePointWarningsCount));
+        OnPropertyChanged(nameof(PathOrIoWarningsCount));
+        OnPropertyChanged(nameof(AllWarningsFilterLabel));
+        OnPropertyChanged(nameof(AccessDeniedFilterLabel));
+        OnPropertyChanged(nameof(ReparsePointFilterLabel));
+        OnPropertyChanged(nameof(PathOrIoFilterLabel));
+    }
+
+    private void ApplyWarningsFilter()
+    {
+        string search = WarningSearchText?.Trim() ?? string.Empty;
+        bool hasSearch = search.Length > 0;
+
+        Warnings.Clear();
+        for (int i = 0; i < _allWarnings.Count; i++)
+        {
+            ScanWarningItemViewModel item = _allWarnings[i];
+            if (!IsWarningReasonVisible(item.Reason))
+            {
+                continue;
+            }
+
+            if (hasSearch &&
+                !item.Path.Contains(search, StringComparison.OrdinalIgnoreCase) &&
+                !item.Message.Contains(search, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            Warnings.Add(item);
+        }
+
+        OnPropertyChanged(nameof(WarningsFilterSummary));
+        OnPropertyChanged(nameof(WarningsTabHeader));
+    }
+
+    private bool IsWarningReasonVisible(ScanSkipReason reason) => reason switch
+    {
+        ScanSkipReason.AccessDenied => ShowAccessDeniedWarnings,
+        ScanSkipReason.ReparsePoint => ShowReparsePointWarnings,
+        _ => ShowPathOrIoWarnings
+    };
+
+    private void ApplyExtensionCategoryFilter()
+    {
+        for (int i = 0; i < ExtensionCategories.Count; i++)
+        {
+            ExtensionCategories[i].IsSelectedFilter =
+                SelectedCategoryFilter.HasValue &&
+                ExtensionCategories[i].Category == SelectedCategoryFilter.Value;
+        }
+
+        FilteredExtensionStats.Clear();
+        for (int i = 0; i < _allExtensionStats.Count; i++)
+        {
+            ExtensionStatItemViewModel item = _allExtensionStats[i];
+            if (!SelectedCategoryFilter.HasValue || item.Category == SelectedCategoryFilter.Value)
+            {
+                FilteredExtensionStats.Add(item);
+            }
+        }
+
+        OnPropertyChanged(nameof(ExtensionStatsTabHeader));
+    }
+
+    private void UpdateExtensionStatsSummaryFilterSuffix()
+    {
+        if (SelectedFolder?.Node is null)
+        {
+            return;
+        }
+
+        long totalFiles = ExtensionCategories.Sum(static c => c.FileCount);
+        long totalBytes = ExtensionCategories.Sum(static c => c.TotalBytes);
+        string scopeText = ExtensionStatsIncludeSubdirectories ? "하위 폴더 포함" : "현재 폴더만";
+        string filterText = SelectedCategoryFilter.HasValue
+            ? $" · 필터: {FileCategoryVisualMetadata.GetDisplayName(SelectedCategoryFilter.Value)} (다시 클릭 시 해제)"
+            : " · 전체 카테고리";
+
+        ExtensionStatsSummary =
+            $"{SelectedFolder.Node.Name} ({scopeText}) — 파일 {totalFiles:N0}개 · 총 {ByteSizeFormatter.Format(totalBytes)} · 확장자 {_allExtensionStats.Count:N0}종{filterText}";
+    }
+
     private void RaiseAllCommandStates()
     {
         RefreshDrivesCommand.RaiseCanExecuteChanged();
@@ -1656,12 +2881,22 @@ public sealed class MainViewModel : ObservableObject
         AutoSelectDuplicateCopiesCommand.RaiseCanExecuteChanged();
         ApplyStaleFilterCommand.RaiseCanExecuteChanged();
         DeleteSelectedLargeFilesCommand.RaiseCanExecuteChanged();
+        SelectAllLargeFilesCommand.RaiseCanExecuteChanged();
         ClearLargeFilesSelectionCommand.RaiseCanExecuteChanged();
         DeleteSelectedDuplicateFilesCommand.RaiseCanExecuteChanged();
         ClearDuplicateFilesSelectionCommand.RaiseCanExecuteChanged();
         DeleteSelectedStaleFilesCommand.RaiseCanExecuteChanged();
+        SelectAllStaleFilesCommand.RaiseCanExecuteChanged();
         ClearStaleFilesSelectionCommand.RaiseCanExecuteChanged();
+        DeleteSelectedDrilldownFilesCommand.RaiseCanExecuteChanged();
+        ClearDrilldownSelectionCommand.RaiseCanExecuteChanged();
         RefreshDeletionLogsCommand.RaiseCanExecuteChanged();
+        OpenInExplorerCommand.RaiseCanExecuteChanged();
+        OpenExtensionFilesWindowCommand.RaiseCanExecuteChanged();
+        AnalyzeRecommendationsCommand.RaiseCanExecuteChanged();
+        DeleteSelectedRecommendationsCommand.RaiseCanExecuteChanged();
+        SelectAllRecommendationsCommand.RaiseCanExecuteChanged();
+        ClearRecommendationsSelectionCommand.RaiseCanExecuteChanged();
     }
 
     private static string FormatElapsed(TimeSpan elapsed) =>

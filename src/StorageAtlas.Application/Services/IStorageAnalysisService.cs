@@ -19,4 +19,17 @@ public interface IStorageAnalysisService
         CancellationToken cancellationToken = default);
 
     FileNode RemoveDeletedPaths(FileNode rootNode, IReadOnlySet<string> deletedPaths);
+
+    Task<ExtensionStatisticsReport> AnalyzeExtensionsAsync(
+        FileNode targetRoot,
+        bool includeSubdirectories = true,
+        CancellationToken cancellationToken = default);
+
+    Task<FilteredFilesResult> GetFilesByFilterAsync(
+        FileNode targetRoot,
+        FileCategory? category = null,
+        string? extension = null,
+        bool includeSubdirectories = true,
+        int maxCount = 500,
+        CancellationToken cancellationToken = default);
 }
