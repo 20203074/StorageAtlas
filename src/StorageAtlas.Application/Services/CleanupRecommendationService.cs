@@ -26,8 +26,6 @@ public sealed class CleanupRecommendationService : ICleanupRecommendationService
         @"\Tmp\",
         @"\Cache\",
         @"\Caches\",
-        @"\Code Cache\",
-        @"\GPUCache\",
         @"\CrashDumps\",
         @"\Logs\"
     ];
@@ -36,18 +34,43 @@ public sealed class CleanupRecommendationService : ICleanupRecommendationService
     [
         @"\Google\Chrome\User Data\",
         @"\Google\Chrome Beta\User Data\",
+        @"\Google\Chrome Dev\User Data\",
+        @"\Google\Chrome SxS\User Data\",
         @"\Microsoft\Edge\User Data\",
         @"\Microsoft\Edge Beta\User Data\",
         @"\Microsoft\Edge Dev\User Data\",
+        @"\Microsoft\Edge SxS\User Data\",
+        @"\Microsoft.MicrosoftEdge_",
+        @"\EBWebView\",
+        @".WebView2\",
         @"\BraveSoftware\Brave-Browser\User Data\",
+        @"\BraveSoftware\Brave-Browser-Beta\User Data\",
+        @"\BraveSoftware\Brave-Browser-Nightly\User Data\",
         @"\Naver\Naver Whale\User Data\",
+        @"\Naver\Naver Whale Beta\User Data\",
         @"\Vivaldi\User Data\",
         @"\Opera Software\",
         @"\Mozilla\Firefox\Profiles\",
+        @"\Mozilla\SeaMonkey\Profiles\",
+        @"\Waterfox\Profiles\",
+        @"\LibreWolf\Profiles\",
+        @"\Floorp\Profiles\",
+        @"\Zen\Profiles\",
+        @"\Tor Browser\",
         @"\Chromium\User Data\",
+        @"\Thorium\User Data\",
+        @"\CentBrowser\User Data\",
+        @"\SRWare Iron\User Data\",
         @"\Arc\User Data\",
         @"\Yandex\YandexBrowser\User Data\",
-        @"\Samsung\Samsung Internet\"
+        @"\Samsung\Samsung Internet\",
+        @"\ChromePortable\",
+        @"\FirefoxPortable\",
+        @"\EdgePortable\",
+        @"\BravePortable\",
+        @"\OperaPortable\",
+        @"\VivaldiPortable\",
+        @"\WhalePortable\"
     ];
 
     private static readonly string[] WindowsInternetCachePathMarkers =
@@ -55,8 +78,64 @@ public sealed class CleanupRecommendationService : ICleanupRecommendationService
         @"\INetCache\",
         @"\INetCookies\",
         @"\WebCache\",
-        @"\Temporary Internet Files\"
+        @"\Temporary Internet Files\",
+        @"\Microsoft\Internet Explorer\"
     ];
+
+    /// <summary>
+    /// Web-engine login/session/token storage paths that must NEVER fall into Safe TemporaryOrCache,
+    /// even inside WebView2, Electron apps (Discord/Slack/Notion/Teams), or portable/custom browsers.
+    /// </summary>
+    private static readonly string[] GlobalWebLoginAndSessionPathMarkers =
+    [
+        @"\Local Storage\",
+        @"\Session Storage\",
+        @"\IndexedDB\",
+        @"\WebStorage\",
+        @"\sessionstore-backups\"
+    ];
+
+    /// <summary>
+    /// Browser/Chromium/Firefox/CEF engine cache folders that must NEVER fall into Safe TemporaryOrCache,
+    /// even outside standard installed browser roots (e.g., Canary, Portable, WebView2, Electron).
+    /// </summary>
+    private static readonly string[] GlobalWebEngineCachePathMarkers =
+    [
+        @"\Cache_Data\",
+        @"\cache2\",
+        @"\Code Cache\",
+        @"\GPUCache\",
+        @"\DawnCache\",
+        @"\DawnGraphiteCache\",
+        @"\DawnWebGPUCache\",
+        @"\GrShaderCache\",
+        @"\Service Worker\",
+        @"\Media Cache\",
+        @"\CefCache\",
+        @"\CefSharp\"
+    ];
+
+    /// <summary>
+    /// Unambiguously browser-specific login/cookie/session database filenames detected anywhere
+    /// (including portable browsers and WebView2/Electron profiles).
+    /// </summary>
+    private static readonly HashSet<string> GlobalBrowserLoginFileNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Cookies-journal",
+        "Login Data",
+        "Login Data For Account",
+        "Login Data-journal",
+        "Web Data",
+        "Web Data-journal",
+        "cookies.sqlite",
+        "cookies.sqlite-wal",
+        "cookies.sqlite-shm",
+        "logins.json",
+        "logins-backup.json",
+        "sessionstore.jsonlz4",
+        "recovery.jsonlz4",
+        "recovery.baklz4"
+    };
 
     private static readonly string[] BrowserLoginAndSessionPathMarkers =
     [
@@ -75,15 +154,19 @@ public sealed class CleanupRecommendationService : ICleanupRecommendationService
     private static readonly string[] BrowserCachePathMarkers =
     [
         @"\Cache\",
+        @"\Caches\",
         @"\Cache_Data\",
         @"\cache2\",
         @"\Code Cache\",
         @"\GPUCache\",
         @"\DawnCache\",
+        @"\DawnGraphiteCache\",
+        @"\DawnWebGPUCache\",
         @"\GrShaderCache\",
         @"\ShaderCache\",
         @"\Service Worker\",
         @"\Media Cache\",
+        @"\CrashDumps\",
         @"\Temp\",
         @"\Tmp\",
         @"\Logs\"
@@ -363,6 +446,7 @@ public sealed class CleanupRecommendationService : ICleanupRecommendationService
         string? extension,
         out string reason)
     {
+        // 1. Windows system internet cache & cookie locations
         if (ContainsAnyMarker(fullPath, WindowsInternetCachePathMarkers))
         {
             bool isCookiesFolder = fullPath.Contains(@"\INetCookies\", StringComparison.OrdinalIgnoreCase);
@@ -372,6 +456,25 @@ public sealed class CleanupRecommendationService : ICleanupRecommendationService
             return true;
         }
 
+        // 2. Universal web-engine login/session storage folders & browser login DB filenames
+        //    (covers WebView2, Electron apps such as Discord/Slack/Notion/Teams, Canary, and portable browsers)
+        if (ContainsAnyMarker(fullPath, GlobalWebLoginAndSessionPathMarkers) ||
+            GlobalBrowserLoginFileNames.Contains(fileName) ||
+            (fileName.Equals("Cookies", StringComparison.OrdinalIgnoreCase) &&
+             fullPath.Contains(@"\Network\", StringComparison.OrdinalIgnoreCase)))
+        {
+            reason = "브라우저·웹뷰 로그인·쿠키·세션 또는 자동완성 정보입니다. 삭제 시 사이트/앱 로그아웃이나 저장된 편의 정보가 초기화될 수 있으니 확인 후 삭제하세요.";
+            return true;
+        }
+
+        // 3. Universal browser/Chromium/Firefox/CEF cache folders (e.g., Cache_Data, cache2, Code Cache, GPUCache)
+        if (ContainsAnyMarker(fullPath, GlobalWebEngineCachePathMarkers))
+        {
+            reason = "웹 브라우저·웹뷰 엔진 캐시 데이터입니다. 자동 로그인 유지나 사이트 로딩 편의 정보와 연관될 수 있어 안전 범위에서 분리되었습니다.";
+            return true;
+        }
+
+        // 4. Installed / Canary / Portable / WebView2 browser profile roots
         if (!ContainsAnyMarker(fullPath, BrowserRootPathMarkers))
         {
             reason = string.Empty;
@@ -381,7 +484,7 @@ public sealed class CleanupRecommendationService : ICleanupRecommendationService
         if (BrowserLoginAndSessionFileNames.Contains(fileName) ||
             ContainsAnyMarker(fullPath, BrowserLoginAndSessionPathMarkers))
         {
-            reason = "브라우저 로그인·쿠키·세션 또는 자동완성 정보입니다. 삭제 시 사이트 로그아웃이나 저장된 편의 정보가 초기화될 수 있으니 확인 후 삭제하세요.";
+            reason = "브라우저·웹뷰 로그인·쿠키·세션 또는 자동완성 정보입니다. 삭제 시 사이트/앱 로그아웃이나 저장된 편의 정보가 초기화될 수 있으니 확인 후 삭제하세요.";
             return true;
         }
 

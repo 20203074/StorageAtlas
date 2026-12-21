@@ -183,6 +183,85 @@ public sealed class CleanupRecommendationServiceTests
         Assert.Equal((45 + 8 + 4 + 6 + 25 + 2 + 18 + 12 + 10) * MB, browserSummary.TotalBytes);
     }
 
+    [Fact]
+    public async Task AnalyzeAsync_NeverLeaksWebView2ElectronCanaryPortableOrBrowserCachesIntoSafeTemporaryCategory()
+    {
+        // Previously leaky cases that MUST go to BrowserCacheAndLoginData (Caution) and NEVER TemporaryOrCache (Safe):
+        var discordLocalStorageLog = CreateFile("000003.log", @"C:\Users\Alice\AppData\Roaming\discord\Local Storage\leveldb\000003.log", 8 * MB, ".log", ReferenceUtc.AddDays(-1));
+        var notionSessionLog = CreateFile("000005.log", @"C:\Users\Alice\AppData\Roaming\Notion\Session Storage\000005.log", 6 * MB, ".log", ReferenceUtc.AddDays(-1));
+        var slackIndexedDbLog = CreateFile("000004.log", @"C:\Users\Alice\AppData\Roaming\Slack\IndexedDB\https_app.slack.com_0.indexeddb.leveldb\000004.log", 5 * MB, ".log", ReferenceUtc.AddDays(-1));
+        var slackCookies = CreateFile("Cookies", @"C:\Users\Alice\AppData\Roaming\Slack\Network\Cookies", 3 * MB, "", ReferenceUtc.AddDays(-1));
+        var discordCodeCache = CreateFile("chunk_js", @"C:\Users\Alice\AppData\Roaming\discord\Code Cache\js\chunk_js", 12 * MB, "", ReferenceUtc.AddDays(-1));
+        var discordGpuCache = CreateFile("data_0", @"C:\Users\Alice\AppData\Roaming\discord\GPUCache\data_0", 7 * MB, "", ReferenceUtc.AddDays(-1));
+        var webView2Cache = CreateFile("f_000099", @"C:\Users\Alice\AppData\Local\Microsoft\Teams\EBWebView\Default\Cache\Cache_Data\f_000099", 15 * MB, "", ReferenceUtc.AddDays(-1));
+        var webView2LocalLog = CreateFile("000007.log", @"C:\Users\Alice\AppData\Local\MyApp.exe.WebView2\EBWebView\Default\Local Storage\leveldb\000007.log", 4 * MB, ".log", ReferenceUtc.AddDays(-1));
+        var chromeCanaryCache = CreateFile("f_canary", @"C:\Users\Alice\AppData\Local\Google\Chrome SxS\User Data\Default\Cache\f_canary", 20 * MB, "", ReferenceUtc.AddDays(-1));
+        var edgeCanaryCachesPlural = CreateFile("cached_blob", @"C:\Users\Alice\AppData\Local\Microsoft\Edge SxS\User Data\Default\Caches\cached_blob", 9 * MB, "", ReferenceUtc.AddDays(-1));
+        var chromeCachesPlural = CreateFile("blob_1", @"C:\Users\Alice\AppData\Local\Google\Chrome\User Data\Default\Caches\blob_1", 11 * MB, "", ReferenceUtc.AddDays(-1));
+        var portableChromeCache = CreateFile("f_portable", @"D:\PortableApps\ChromePortable\Data\profile\Default\Cache\f_portable", 14 * MB, "", ReferenceUtc.AddDays(-1));
+        var customDirFirefoxCookies = CreateFile("cookies.sqlite", @"D:\CustomProfile\cookies.sqlite", 2 * MB, ".sqlite", ReferenceUtc.AddDays(-1));
+        var customDirFirefoxCache2 = CreateFile("entry_99", @"D:\CustomProfile\cache2\entries\entry_99", 16 * MB, "", ReferenceUtc.AddDays(-1));
+        var whaleBetaTemp = CreateFile("temp_nav.tmp", @"C:\Users\Alice\AppData\Local\Naver\Naver Whale Beta\User Data\Default\Temp\temp_nav.tmp", 3 * MB, ".tmp", ReferenceUtc.AddDays(-1));
+
+        // Pure non-browser app temp/log/cache MUST stay in TemporaryOrCache (Safe)
+        var nonBrowserLog = CreateFile("server.log", @"D:\Projects\App\Logs\server.log", 10 * MB, ".log", ReferenceUtc.AddDays(-1));
+        var nonBrowserCache = CreateFile("texture.bin", @"C:\Users\Alice\AppData\Local\MyGame\Caches\texture.bin", 25 * MB, ".bin", ReferenceUtc.AddDays(-1));
+
+        var root = new FileNode(
+            "Root",
+            @"C:\TestRoot",
+            true,
+            0,
+            0,
+            17,
+            0,
+            ReferenceUtc,
+            null,
+            false,
+            [
+                discordLocalStorageLog,
+                notionSessionLog,
+                slackIndexedDbLog,
+                slackCookies,
+                discordCodeCache,
+                discordGpuCache,
+                webView2Cache,
+                webView2LocalLog,
+                chromeCanaryCache,
+                edgeCanaryCachesPlural,
+                chromeCachesPlural,
+                portableChromeCache,
+                customDirFirefoxCookies,
+                customDirFirefoxCache2,
+                whaleBetaTemp,
+                nonBrowserLog,
+                nonBrowserCache
+            ]);
+
+        var service = new CleanupRecommendationService(new ProtectedPathPolicy());
+        CleanupRecommendationReport report = await service.AnalyzeAsync(root, ReferenceUtc);
+
+        List<CleanupRecommendation> browserItems = report.Items
+            .Where(r => r.RuleKind == CleanupRuleKind.BrowserCacheAndLoginData)
+            .ToList();
+        List<CleanupRecommendation> safeTempItems = report.Items
+            .Where(r => r.RuleKind == CleanupRuleKind.TemporaryOrCache)
+            .ToList();
+
+        // All 15 web/browser/Electron/WebView2/Canary/Portable files MUST be in BrowserCacheAndLoginData (Caution)
+        Assert.Equal(15, browserItems.Count);
+        Assert.All(browserItems, item => Assert.Equal(CleanupSafetyLevel.Caution, item.SafetyLevel));
+
+        // Zero leakage into Safe TemporaryOrCache: only the 2 non-browser files remain in Safe
+        Assert.Equal(2, safeTempItems.Count);
+        Assert.Contains(safeTempItems, item => item.File.Name == "server.log");
+        Assert.Contains(safeTempItems, item => item.File.Name == "texture.bin");
+        Assert.All(safeTempItems, item => Assert.Equal(CleanupSafetyLevel.Safe, item.SafetyLevel));
+
+        // Confirm mutual exclusivity: no file path appears in more than one recommendation
+        Assert.Equal(report.Items.Count, report.Items.Select(i => i.File.FullPath).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+    }
+
     private static FileNode CreateFile(string name, string fullPath, long size, string? ext, DateTime lastWriteUtc) =>
         new(name, fullPath, false, size, size, 1, 0, lastWriteUtc, ext, false);
 }
