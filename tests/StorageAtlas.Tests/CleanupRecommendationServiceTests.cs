@@ -100,12 +100,87 @@ public sealed class CleanupRecommendationServiceTests
         Assert.Equal(CleanupRuleKind.TemporaryOrCache, report.Items[5].RuleKind);
         Assert.Equal(CleanupSafetyLevel.Safe, report.Items[5].SafetyLevel);
 
-        // Verify 4 rule summaries
-        Assert.Equal(4, report.RuleSummaries.Count);
+        // Verify 5 rule summaries (including BrowserCacheAndLoginData)
+        Assert.Equal(5, report.RuleSummaries.Count);
         Assert.Equal(2L, report.RuleSummaries.Single(s => s.RuleKind == CleanupRuleKind.TemporaryOrCache).FileCount);
+        Assert.Equal(0L, report.RuleSummaries.Single(s => s.RuleKind == CleanupRuleKind.BrowserCacheAndLoginData).FileCount);
         Assert.Equal(2L, report.RuleSummaries.Single(s => s.RuleKind == CleanupRuleKind.OldInstaller).FileCount);
         Assert.Equal(1L, report.RuleSummaries.Single(s => s.RuleKind == CleanupRuleKind.LargeStaleFile).FileCount);
         Assert.Equal(1L, report.RuleSummaries.Single(s => s.RuleKind == CleanupRuleKind.OldLargeArchive).FileCount);
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_SeparatesBrowserCacheAndLoginDataFromSafeTemporaryCategory()
+    {
+        // Browser caches, cookies, login data, local storage (.log!), and Windows INetCache
+        // MUST all be placed in BrowserCacheAndLoginData (Caution) and NEVER in TemporaryOrCache (Safe)
+        var chromeCache = CreateFile("f_00012a", @"C:\Users\Alice\AppData\Local\Google\Chrome\User Data\Default\Cache\Cache_Data\f_00012a", 45 * MB, "", ReferenceUtc.AddDays(-1));
+        var chromeCookies = CreateFile("Cookies", @"C:\Users\Alice\AppData\Local\Google\Chrome\User Data\Default\Network\Cookies", 8 * MB, "", ReferenceUtc.AddDays(-1));
+        var chromeLoginData = CreateFile("Login Data", @"C:\Users\Alice\AppData\Local\Google\Chrome\User Data\Default\Login Data", 4 * MB, "", ReferenceUtc.AddDays(-1));
+        var chromeLocalStorageLog = CreateFile("000003.log", @"C:\Users\Alice\AppData\Local\Google\Chrome\User Data\Default\Local Storage\leveldb\000003.log", 6 * MB, ".log", ReferenceUtc.AddDays(-1));
+        var edgeCodeCache = CreateFile("script_cache", @"C:\Users\Alice\AppData\Local\Microsoft\Edge\User Data\Default\Code Cache\js\script_cache", 25 * MB, "", ReferenceUtc.AddDays(-2));
+        var firefoxLogins = CreateFile("logins.json", @"C:\Users\Alice\AppData\Roaming\Mozilla\Firefox\Profiles\abc.default-release\logins.json", 2 * MB, ".json", ReferenceUtc.AddDays(-1));
+        var firefoxCache = CreateFile("entry_01", @"C:\Users\Alice\AppData\Local\Mozilla\Firefox\Profiles\abc.default-release\cache2\entries\entry_01", 18 * MB, "", ReferenceUtc.AddDays(-1));
+        var whaleCache = CreateFile("data_1", @"C:\Users\Alice\AppData\Local\Naver\Naver Whale\User Data\Default\Cache\Cache_Data\data_1", 12 * MB, "", ReferenceUtc.AddDays(-1));
+        var windowsInetCache = CreateFile("index.dat", @"C:\Users\Alice\AppData\Local\Microsoft\Windows\INetCache\IE\index.dat", 10 * MB, ".dat", ReferenceUtc.AddDays(-1));
+
+        // Non-browser app temp/cache files MUST stay in TemporaryOrCache (Safe)
+        var nonBrowserCache = CreateFile("shader.bin", @"C:\Users\Alice\AppData\Local\MyGameApp\Cache\shader.bin", 30 * MB, ".bin", ReferenceUtc.AddDays(-1));
+        var nonBrowserTemp = CreateFile("build.tmp", @"D:\Work\Temp\build.tmp", 15 * MB, ".tmp", ReferenceUtc.AddDays(-1));
+
+        var root = new FileNode(
+            "Root",
+            @"C:\TestRoot",
+            true,
+            0,
+            0,
+            11,
+            0,
+            ReferenceUtc,
+            null,
+            false,
+            [
+                chromeCache,
+                chromeCookies,
+                chromeLoginData,
+                chromeLocalStorageLog,
+                edgeCodeCache,
+                firefoxLogins,
+                firefoxCache,
+                whaleCache,
+                windowsInetCache,
+                nonBrowserCache,
+                nonBrowserTemp
+            ]);
+
+        var service = new CleanupRecommendationService(new ProtectedPathPolicy());
+        CleanupRecommendationReport report = await service.AnalyzeAsync(root, ReferenceUtc);
+
+        List<CleanupRecommendation> browserItems = report.Items
+            .Where(r => r.RuleKind == CleanupRuleKind.BrowserCacheAndLoginData)
+            .ToList();
+        List<CleanupRecommendation> safeTempItems = report.Items
+            .Where(r => r.RuleKind == CleanupRuleKind.TemporaryOrCache)
+            .ToList();
+
+        Assert.Equal(9, browserItems.Count);
+        Assert.All(browserItems, item =>
+        {
+            Assert.Equal(CleanupSafetyLevel.Caution, item.SafetyLevel);
+            Assert.False(string.IsNullOrWhiteSpace(item.Reason));
+        });
+
+        Assert.Equal(2, safeTempItems.Count);
+        Assert.All(safeTempItems, item => Assert.Equal(CleanupSafetyLevel.Safe, item.SafetyLevel));
+        Assert.Contains(safeTempItems, item => item.File.Name == "shader.bin");
+        Assert.Contains(safeTempItems, item => item.File.Name == "build.tmp");
+
+        CleanupRuleSummary browserSummary = Assert.Single(
+            report.RuleSummaries,
+            s => s.RuleKind == CleanupRuleKind.BrowserCacheAndLoginData);
+        Assert.Equal(9L, browserSummary.FileCount);
+        Assert.Equal(CleanupSafetyLevel.Caution, browserSummary.SafetyLevel);
+        Assert.Equal((45 + 8 + 4 + 6 + 25 + 2 + 18 + 12 + 10) * MB, browserSummary.TotalBytes);
     }
 
     private static FileNode CreateFile(string name, string fullPath, long size, string? ext, DateTime lastWriteUtc) =>

@@ -652,6 +652,7 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
                                 <Grid Grid.Row="0" Margin="0,0,0,6">
@@ -661,20 +662,26 @@
                                     </Grid.ColumnDefinitions>
 
                                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Button Content="전체 선택"
+                                        <Button Content="현재 페이지 선택"
                                                 Style="{StaticResource SecondaryButtonStyle}"
-                                                Padding="10,5"
+                                                Padding="9,5"
+                                                Command="{Binding SelectCurrentPageLargeFilesCommand}"
+                                                ToolTip="현재 보고 있는 1페이지 항목만 선택 (1페이지씩 삭제)"
+                                                Margin="0,0,6,0" />
+                                        <Button Content="전체 페이지 선택"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="9,5"
                                                 Command="{Binding SelectAllLargeFilesCommand}"
-                                                ToolTip="현재 대용량 파일 목록 전체 선택"
+                                                ToolTip="페이지와 상관없이 대용량 파일 전체 페이지 항목을 일괄 선택"
                                                 Margin="0,0,6,0" />
                                         <Button Content="선택 해제"
                                                 Style="{StaticResource SecondaryButtonStyle}"
-                                                Padding="10,5"
+                                                Padding="9,5"
                                                 Command="{Binding ClearLargeFilesSelectionCommand}"
                                                 Margin="0,0,6,0" />
                                         <Button Content="탐색기에서 열기"
                                                 Style="{StaticResource SecondaryButtonStyle}"
-                                                Padding="10,5"
+                                                Padding="9,5"
                                                 Command="{Binding OpenInExplorerCommand}"
                                                 CommandParameter="{Binding SelectedLargeFile}"
                                                 Margin="0,0,10,0" />
@@ -770,6 +777,45 @@
                                         <DataGridTextColumn Header="상대 위치" Binding="{Binding RelativeFolder}" Width="1.8*" />
                                     </DataGrid.Columns>
                                 </DataGrid>
+
+                                <!-- Pagination Bar (Large Files) -->
+                                <Grid Grid.Row="2" Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="◀ 이전"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="9,3"
+                                                FontSize="11.5"
+                                                Command="{Binding PreviousLargeFilesPageCommand}"
+                                                Margin="0,0,8,0" />
+                                        <TextBlock Text="{Binding LargeFilesPageSummaryText}"
+                                                   FontSize="11.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,8,0" />
+                                        <Button Content="다음 ▶"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="9,3"
+                                                FontSize="11.5"
+                                                Command="{Binding NextLargeFilesPageCommand}" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="페이지당:"
+                                                   FontSize="11.5"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,6,0" />
+                                        <ComboBox ItemsSource="{Binding PageSizeOptions}"
+                                                  SelectedItem="{Binding LargeFilesPageSize, Mode=TwoWay}"
+                                                  Width="68" />
+                                    </StackPanel>
+                                </Grid>
                             </Grid>
                         </TabItem>
 
@@ -1104,6 +1150,7 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
                                 <!-- Top Summary & Re-Analyze -->
@@ -1143,7 +1190,7 @@
                                               Margin="0,0,0,8">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
-                                            <UniformGrid Columns="4" />
+                                            <UniformGrid Columns="5" />
                                         </ItemsPanelTemplate>
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
@@ -1219,20 +1266,26 @@
                                     </Grid.ColumnDefinitions>
 
                                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Button Content="전체 선택"
+                                        <Button Content="현재 페이지 선택"
                                                 Style="{StaticResource SecondaryButtonStyle}"
-                                                Padding="10,5"
+                                                Padding="9,5"
+                                                Command="{Binding SelectCurrentPageRecommendationsCommand}"
+                                                ToolTip="현재 보고 있는 1페이지의 추천 항목만 선택 (1페이지씩 삭제)"
+                                                Margin="0,0,6,0" />
+                                        <Button Content="전체 페이지 선택"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="9,5"
                                                 Command="{Binding SelectAllRecommendationsCommand}"
-                                                ToolTip="현재 필터링되어 표시된 추천 항목만 전체 선택"
+                                                ToolTip="현재 선택한 추천 유형 필터 내 모든 페이지 항목을 일괄 선택 (숨겨진 유형 제외)"
                                                 Margin="0,0,6,0" />
                                         <Button Content="선택 해제"
                                                 Style="{StaticResource SecondaryButtonStyle}"
-                                                Padding="10,5"
+                                                Padding="9,5"
                                                 Command="{Binding ClearRecommendationsSelectionCommand}"
                                                 Margin="0,0,6,0" />
                                         <Button Content="탐색기에서 열기"
                                                 Style="{StaticResource SecondaryButtonStyle}"
-                                                Padding="10,5"
+                                                Padding="9,5"
                                                 Command="{Binding OpenInExplorerCommand}"
                                                 CommandParameter="{Binding SelectedRecommendation}" />
                                     </StackPanel>
@@ -1333,6 +1386,45 @@
                                         <DataGridTextColumn Header="전체 경로" Binding="{Binding FullPath}" Width="1.8*" />
                                     </DataGrid.Columns>
                                 </DataGrid>
+
+                                <!-- Pagination Bar (Recommendations) -->
+                                <Grid Grid.Row="4" Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="◀ 이전"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="9,3"
+                                                FontSize="11.5"
+                                                Command="{Binding PreviousRecommendationsPageCommand}"
+                                                Margin="0,0,8,0" />
+                                        <TextBlock Text="{Binding RecommendationsPageSummaryText}"
+                                                   FontSize="11.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,8,0" />
+                                        <Button Content="다음 ▶"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="9,3"
+                                                FontSize="11.5"
+                                                Command="{Binding NextRecommendationsPageCommand}" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="페이지당:"
+                                                   FontSize="11.5"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,6,0" />
+                                        <ComboBox ItemsSource="{Binding PageSizeOptions}"
+                                                  SelectedItem="{Binding RecommendationsPageSize, Mode=TwoWay}"
+                                                  Width="68" />
+                                    </StackPanel>
+                                </Grid>
                             </Grid>
                         </TabItem>
 
@@ -1572,6 +1664,7 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
                                 <WrapPanel Grid.Row="0" VerticalAlignment="Center" Margin="0,0,0,6">
@@ -1635,20 +1728,26 @@
                                         </Grid.ColumnDefinitions>
 
                                         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Button Content="전체 선택"
+                                            <Button Content="현재 페이지 선택"
                                                     Style="{StaticResource SecondaryButtonStyle}"
-                                                    Padding="10,5"
+                                                    Padding="9,5"
+                                                    Command="{Binding SelectCurrentPageStaleFilesCommand}"
+                                                    ToolTip="현재 보고 있는 1페이지 항목만 선택 (1페이지씩 삭제)"
+                                                    Margin="0,0,6,0" />
+                                            <Button Content="전체 페이지 선택"
+                                                    Style="{StaticResource SecondaryButtonStyle}"
+                                                    Padding="9,5"
                                                     Command="{Binding SelectAllStaleFilesCommand}"
-                                                    ToolTip="현재 미사용 파일 목록 전체 선택"
+                                                    ToolTip="페이지와 상관없이 미사용 파일 전체 페이지 항목을 일괄 선택"
                                                     Margin="0,0,6,0" />
                                             <Button Content="선택 해제"
                                                     Style="{StaticResource SecondaryButtonStyle}"
-                                                    Padding="10,5"
+                                                    Padding="9,5"
                                                     Command="{Binding ClearStaleFilesSelectionCommand}"
                                                     Margin="0,0,6,0" />
                                             <Button Content="탐색기에서 열기"
                                                     Style="{StaticResource SecondaryButtonStyle}"
-                                                    Padding="10,5"
+                                                    Padding="9,5"
                                                     Command="{Binding OpenInExplorerCommand}"
                                                     CommandParameter="{Binding SelectedStaleFile}" />
                                         </StackPanel>
@@ -1742,6 +1841,45 @@
                                         <DataGridTextColumn Header="전체 경로" Binding="{Binding FullPath}" Width="1.9*" />
                                     </DataGrid.Columns>
                                 </DataGrid>
+
+                                <!-- Pagination Bar (Stale Files) -->
+                                <Grid Grid.Row="3" Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="◀ 이전"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="9,3"
+                                                FontSize="11.5"
+                                                Command="{Binding PreviousStaleFilesPageCommand}"
+                                                Margin="0,0,8,0" />
+                                        <TextBlock Text="{Binding StaleFilesPageSummaryText}"
+                                                   FontSize="11.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,8,0" />
+                                        <Button Content="다음 ▶"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="9,3"
+                                                FontSize="11.5"
+                                                Command="{Binding NextStaleFilesPageCommand}" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="페이지당:"
+                                                   FontSize="11.5"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,6,0" />
+                                        <ComboBox ItemsSource="{Binding PageSizeOptions}"
+                                                  SelectedItem="{Binding StaleFilesPageSize, Mode=TwoWay}"
+                                                  Width="68" />
+                                    </StackPanel>
+                                </Grid>
                             </Grid>
                         </TabItem>
 

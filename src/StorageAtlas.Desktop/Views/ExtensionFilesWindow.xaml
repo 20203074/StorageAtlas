@@ -49,13 +49,13 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
-                    <TextBlock Text="표시 개수:"
+                    <TextBlock Text="최대 조회:"
                                VerticalAlignment="Center"
                                Foreground="{StaticResource TextSecondaryBrush}"
                                Margin="0,0,6,0" />
                     <ComboBox ItemsSource="{Binding LimitOptions}"
                               SelectedItem="{Binding SelectedLimit, Mode=TwoWay}"
-                              Width="80"
+                              Width="82"
                               Margin="0,0,8,0" />
                     <Button Content="새로고침"
                             Style="{StaticResource SecondaryButtonStyle}"
@@ -104,20 +104,26 @@
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Content="전체 선택"
+                        <Button Content="현재 페이지 선택"
                                 Style="{StaticResource SecondaryButtonStyle}"
-                                Padding="10,5"
+                                Padding="9,5"
+                                Command="{Binding SelectCurrentPageCommand}"
+                                ToolTip="현재 보고 있는 1페이지 파일만 선택 (1페이지씩 삭제)"
+                                Margin="0,0,6,0" />
+                        <Button Content="전체 페이지 선택"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="9,5"
                                 Command="{Binding SelectAllCommand}"
-                                ToolTip="현재 검색/필터로 화면에 표시된 파일만 전체 선택"
+                                ToolTip="페이지와 상관없이 현재 검색 조건에 해당하는 모든 페이지 파일을 일괄 선택"
                                 Margin="0,0,6,0" />
                         <Button Content="선택 해제"
                                 Style="{StaticResource SecondaryButtonStyle}"
-                                Padding="10,5"
+                                Padding="9,5"
                                 Command="{Binding ClearSelectionCommand}"
                                 Margin="0,0,6,0" />
                         <Button Content="탐색기에서 열기"
                                 Style="{StaticResource SecondaryButtonStyle}"
-                                Padding="10,5"
+                                Padding="9,5"
                                 Command="{Binding OpenSelectedInExplorerCommand}"
                                 CommandParameter="{Binding SelectedFile}" />
                     </StackPanel>
@@ -153,69 +159,116 @@
                      Background="#E2E8F0"
                      Margin="0,0,0,6" />
 
-        <!-- File List DataGrid -->
+        <!-- File List DataGrid + Pagination -->
         <Border Grid.Row="3"
                 Background="{StaticResource SurfaceBrush}"
                 BorderBrush="{StaticResource BorderBrushLight}"
                 BorderThickness="1"
                 CornerRadius="8"
                 Padding="8">
-            <DataGrid ItemsSource="{Binding DisplayedFiles}"
-                      SelectedItem="{Binding SelectedFile, Mode=TwoWay}"
-                      AutoGenerateColumns="False"
-                      IsReadOnly="True"
-                      HeadersVisibility="Column"
-                      GridLinesVisibility="Horizontal"
-                      HorizontalGridLinesBrush="#EEF2F7"
-                      RowBackground="White"
-                      AlternatingRowBackground="#F8FAFC"
-                      BorderThickness="0"
-                      CanUserAddRows="False"
-                      CanUserDeleteRows="False"
-                      EnableRowVirtualization="True"
-                      SelectionMode="Single">
-                <DataGrid.ContextMenu>
-                    <ContextMenu>
-                        <MenuItem Header="탐색기에서 열기"
-                                  Command="{Binding OpenSelectedInExplorerCommand}"
-                                  CommandParameter="{Binding SelectedFile}" />
-                    </ContextMenu>
-                </DataGrid.ContextMenu>
-                <DataGrid.Columns>
-                    <DataGridTemplateColumn Width="48">
-                        <DataGridTemplateColumn.HeaderTemplate>
-                            <DataTemplate>
-                                <CheckBox IsChecked="{Binding DataContext.AreAllDisplayedFilesSelected, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"
-                                          IsEnabled="{Binding DataContext.HasDisplayedFiles, RelativeSource={RelativeSource AncestorType=Window}}"
-                                          ToolTip="현재 화면에 표시된 파일 전체 선택 / 해제"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.HeaderTemplate>
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <CheckBox IsChecked="{Binding IsSelectedForDeletion, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="파일명" Binding="{Binding Name}" Width="1.6*" />
-                    <DataGridTextColumn Header="확장자" Binding="{Binding Extension}" Width="76" />
-                    <DataGridTextColumn Header="용량" Binding="{Binding SizeText}" SortMemberPath="SizeBytes" Width="96">
-                        <DataGridTextColumn.ElementStyle>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="HorizontalAlignment" Value="Right" />
-                                <Setter Property="FontWeight" Value="SemiBold" />
-                                <Setter Property="Foreground" Value="{StaticResource PrimaryAccentBrush}" />
-                                <Setter Property="Padding" Value="0,0,6,0" />
-                            </Style>
-                        </DataGridTextColumn.ElementStyle>
-                    </DataGridTextColumn>
-                    <DataGridTextColumn Header="수정일" Binding="{Binding LastModifiedDisplay}" Width="120" />
-                    <DataGridTextColumn Header="전체 경로" Binding="{Binding FullPath}" Width="2.4*" />
-                </DataGrid.Columns>
-            </DataGrid>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <DataGrid Grid.Row="0"
+                          ItemsSource="{Binding DisplayedFiles}"
+                          SelectedItem="{Binding SelectedFile, Mode=TwoWay}"
+                          AutoGenerateColumns="False"
+                          IsReadOnly="True"
+                          HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal"
+                          HorizontalGridLinesBrush="#EEF2F7"
+                          RowBackground="White"
+                          AlternatingRowBackground="#F8FAFC"
+                          BorderThickness="0"
+                          CanUserAddRows="False"
+                          CanUserDeleteRows="False"
+                          EnableRowVirtualization="True"
+                          SelectionMode="Single">
+                    <DataGrid.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="탐색기에서 열기"
+                                      Command="{Binding OpenSelectedInExplorerCommand}"
+                                      CommandParameter="{Binding SelectedFile}" />
+                        </ContextMenu>
+                    </DataGrid.ContextMenu>
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Width="48">
+                            <DataGridTemplateColumn.HeaderTemplate>
+                                <DataTemplate>
+                                    <CheckBox IsChecked="{Binding DataContext.AreAllDisplayedFilesSelected, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"
+                                              IsEnabled="{Binding DataContext.HasDisplayedFiles, RelativeSource={RelativeSource AncestorType=Window}}"
+                                              ToolTip="현재 페이지 전체 선택 / 해제"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.HeaderTemplate>
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <CheckBox IsChecked="{Binding IsSelectedForDeletion, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="파일명" Binding="{Binding Name}" Width="1.6*" />
+                        <DataGridTextColumn Header="확장자" Binding="{Binding Extension}" Width="76" />
+                        <DataGridTextColumn Header="용량" Binding="{Binding SizeText}" SortMemberPath="SizeBytes" Width="96">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="HorizontalAlignment" Value="Right" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                    <Setter Property="Foreground" Value="{StaticResource PrimaryAccentBrush}" />
+                                    <Setter Property="Padding" Value="0,0,6,0" />
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Header="수정일" Binding="{Binding LastModifiedDisplay}" Width="120" />
+                        <DataGridTextColumn Header="전체 경로" Binding="{Binding FullPath}" Width="2.4*" />
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <!-- Pagination Bar -->
+                <Grid Grid.Row="1" Margin="2,8,2,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="◀ 이전"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="9,3"
+                                FontSize="11.5"
+                                Command="{Binding PreviousPageCommand}"
+                                Margin="0,0,8,0" />
+                        <TextBlock Text="{Binding PageSummaryText}"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,8,0" />
+                        <Button Content="다음 ▶"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="9,3"
+                                FontSize="11.5"
+                                Command="{Binding NextPageCommand}" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="페이지당:"
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,6,0" />
+                        <ComboBox ItemsSource="{Binding PageSizeOptions}"
+                                  SelectedItem="{Binding PageSize, Mode=TwoWay}"
+                                  Width="68" />
+                    </StackPanel>
+                </Grid>
+            </Grid>
         </Border>
 
         <!-- Footer Status -->

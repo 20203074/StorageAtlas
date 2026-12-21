@@ -16,12 +16,16 @@ public sealed class ExtensionFilesWindowViewModel : ObservableObject
     private readonly IStorageAnalysisService _analysisService;
     private readonly Func<bool> _isOfflineSnapshotProvider;
     private readonly Func<IReadOnlyList<DeleteTarget>, Task<IReadOnlyList<string>>> _deleteTargetsAsync;
+    private readonly Func<IReadOnlyList<DeleteTarget>, string?, Task<IReadOnlyList<string>>>? _deleteTargetsWithWarningAsync;
     private readonly Action<string, bool> _openInExplorer;
 
     private readonly List<FilteredFileItemViewModel> _loadedFiles = [];
+    private readonly List<FilteredFileItemViewModel> _filteredFiles = [];
     private CancellationTokenSource? _loadCts;
 
     private int _selectedLimit = 500;
+    private int _pageSize = 100;
+    private int _currentPage = 1;
     private string _searchText = string.Empty;
     private bool _isLoading;
     private bool _isDeleting;
@@ -38,12 +42,14 @@ public sealed class ExtensionFilesWindowViewModel : ObservableObject
         IStorageAnalysisService analysisService,
         Func<bool> isOfflineSnapshotProvider,
         Func<IReadOnlyList<DeleteTarget>, Task<IReadOnlyList<string>>> deleteTargetsAsync,
-        Action<string, bool> openInExplorer)
+        Action<string, bool> openInExplorer,
+        Func<IReadOnlyList<DeleteTarget>, string?, Task<IReadOnlyList<string>>>? deleteTargetsWithWarningAsync = null)
     {
         _targetRootProvider = targetRootProvider ?? throw new ArgumentNullException(nameof(targetRootProvider));
         _analysisService = analysisService ?? throw new ArgumentNullException(nameof(analysisService));
         _isOfflineSnapshotProvider = isOfflineSnapshotProvider ?? throw new ArgumentNullException(nameof(isOfflineSnapshotProvider));
         _deleteTargetsAsync = deleteTargetsAsync ?? throw new ArgumentNullException(nameof(deleteTargetsAsync));
+        _deleteTargetsWithWarningAsync = deleteTargetsWithWarningAsync;
         _openInExplorer = openInExplorer ?? throw new ArgumentNullException(nameof(openInExplorer));
 
         CategoryFilter = categoryFilter;
@@ -58,12 +64,16 @@ public sealed class ExtensionFilesWindowViewModel : ObservableObject
 
         WindowTitle = $"StorageAtlas — {FilterTitle} 파일 목록";
 
-        LimitOptions = [200, 500, 1000];
+        LimitOptions = [200, 500, 1000, 5000];
+        PageSizeOptions = [50, 100, 200, 500];
         DisplayedFiles = [];
 
         ReloadCommand = new AsyncRelayCommand(LoadAsync, () => !IsLoading && !IsDeleting);
-        SelectAllCommand = new RelayCommand(SelectAllDisplayedFiles, () => DisplayedFiles.Count > 0 && !IsDeleting);
+        SelectCurrentPageCommand = new RelayCommand(SelectCurrentPageFiles, () => DisplayedFiles.Count > 0 && !IsDeleting);
+        SelectAllCommand = new RelayCommand(SelectAllFilteredFiles, () => _filteredFiles.Count > 0 && !IsDeleting);
         ClearSelectionCommand = new RelayCommand(ClearSelection, () => SelectedFilesCount > 0 && !IsDeleting);
+        PreviousPageCommand = new RelayCommand(GoToPreviousPage, () => CurrentPage > 1 && !IsDeleting);
+        NextPageCommand = new RelayCommand(GoToNextPage, () => CurrentPage < TotalPages && !IsDeleting);
         DeleteSelectedFilesCommand = new AsyncRelayCommand(DeleteSelectedFilesAsync, CanDeleteSelectedFiles);
         OpenSelectedInExplorerCommand = new RelayCommand<FilteredFileItemViewModel?>(
             OpenItemInExplorer,
@@ -78,11 +88,15 @@ public sealed class ExtensionFilesWindowViewModel : ObservableObject
     public bool IsOfflineSnapshot => _isOfflineSnapshotProvider();
 
     public IReadOnlyList<int> LimitOptions { get; }
+    public IReadOnlyList<int> PageSizeOptions { get; }
     public ObservableCollection<FilteredFileItemViewModel> DisplayedFiles { get; }
 
     public AsyncRelayCommand ReloadCommand { get; }
+    public RelayCommand SelectCurrentPageCommand { get; }
     public RelayCommand SelectAllCommand { get; }
     public RelayCommand ClearSelectionCommand { get; }
+    public RelayCommand PreviousPageCommand { get; }
+    public RelayCommand NextPageCommand { get; }
     public AsyncRelayCommand DeleteSelectedFilesCommand { get; }
     public RelayCommand<FilteredFileItemViewModel?> OpenSelectedInExplorerCommand { get; }
 
@@ -95,6 +109,53 @@ public sealed class ExtensionFilesWindowViewModel : ObservableObject
             {
                 _ = LoadAsync();
             }
+        }
+    }
+
+    public int PageSize
+    {
+        get => _pageSize;
+        set
+        {
+            int normalized = Math.Max(1, value);
+            if (SetProperty(ref _pageSize, normalized))
+            {
+                _currentPage = 1;
+                RefreshDisplayedPage();
+            }
+        }
+    }
+
+    public int CurrentPage
+    {
+        get => _currentPage;
+        set
+        {
+            int clamped = Math.Clamp(value, 1, TotalPages);
+            if (SetProperty(ref _currentPage, clamped))
+            {
+                RefreshDisplayedPage();
+            }
+        }
+    }
+
+    public int FilteredFilesCount => _filteredFiles.Count;
+
+    public int TotalPages =>
+        Math.Max(1, (int)Math.Ceiling((double)_filteredFiles.Count / Math.Max(1, _pageSize)));
+
+    public string PageSummaryText
+    {
+        get
+        {
+            if (_filteredFiles.Count == 0)
+            {
+                return "1 / 1 페이지 (0개)";
+            }
+
+            int start = ((CurrentPage - 1) * _pageSize) + 1;
+            int end = Math.Min(CurrentPage * _pageSize, _filteredFiles.Count);
+            return $"{CurrentPage:N0} / {TotalPages:N0} 페이지 ({start:N0}~{end:N0} / 총 {_filteredFiles.Count:N0}개)";
         }
     }
 
@@ -159,16 +220,37 @@ public sealed class ExtensionFilesWindowViewModel : ObservableObject
     }
 
     public bool HasDisplayedFiles => DisplayedFiles.Count > 0;
-    public int SelectedFilesCount => DisplayedFiles.Count(static f => f.IsSelectedForDeletion);
+    public int SelectedFilesCount => _filteredFiles.Count(static f => f.IsSelectedForDeletion);
+    public int CurrentPageSelectedFilesCount => DisplayedFiles.Count(static f => f.IsSelectedForDeletion);
     public long SelectedFilesTotalBytes =>
-        DisplayedFiles.Where(static f => f.IsSelectedForDeletion).Sum(static f => f.SizeBytes);
+        _filteredFiles.Where(static f => f.IsSelectedForDeletion).Sum(static f => f.SizeBytes);
 
-    public string SelectedFilesSummary =>
-        $"선택: {SelectedFilesCount:N0}개 ({ByteSizeFormatter.Format(SelectedFilesTotalBytes)})";
+    public string SelectedFilesSummary
+    {
+        get
+        {
+            int selectedCount = SelectedFilesCount;
+            string baseText = $"선택: {selectedCount:N0}개 ({ByteSizeFormatter.Format(SelectedFilesTotalBytes)})";
+            if (selectedCount == 0 || TotalPages <= 1)
+            {
+                return baseText;
+            }
+
+            if (selectedCount == _filteredFiles.Count)
+            {
+                return $"{baseText} · 전체 {TotalPages:N0}페이지";
+            }
+
+            int currentPageSelected = CurrentPageSelectedFilesCount;
+            return selectedCount != currentPageSelected
+                ? $"{baseText} · 현재 페이지 {currentPageSelected:N0}개"
+                : baseText;
+        }
+    }
 
     public bool AreAllDisplayedFilesSelected
     {
-        get => DisplayedFiles.Count > 0 && SelectedFilesCount == DisplayedFiles.Count;
+        get => DisplayedFiles.Count > 0 && CurrentPageSelectedFilesCount == DisplayedFiles.Count;
         set
         {
             if (IsDeleting || AreAllDisplayedFilesSelected == value)
@@ -176,14 +258,7 @@ public sealed class ExtensionFilesWindowViewModel : ObservableObject
                 return;
             }
 
-            if (value)
-            {
-                SelectAllDisplayedFiles();
-            }
-            else
-            {
-                ClearSelection();
-            }
+            ToggleCurrentPageSelection(value);
         }
     }
 
@@ -201,8 +276,11 @@ public sealed class ExtensionFilesWindowViewModel : ObservableObject
         if (targetRoot is null)
         {
             _loadedFiles.Clear();
+            _filteredFiles.Clear();
             DisplayedFiles.Clear();
+            _currentPage = 1;
             FilterSummaryText = $"{FilterTitle} — 스캔 대상 폴더가 없습니다.";
+            NotifyPaginationChanged();
             NotifySelectionChanged();
             return;
         }
@@ -231,7 +309,7 @@ public sealed class ExtensionFilesWindowViewModel : ObservableObject
                 _loadedFiles.Add(new FilteredFileItemViewModel(result.Files[i], NotifySelectionChanged));
             }
 
-            ApplySearchFilter();
+            ApplySearchFilter(resetPage: false);
 
             FilterSummaryText = result.TotalMatchingCount == 0
                 ? $"{FilterTitle} — 일치하는 파일 없음"
@@ -258,7 +336,7 @@ public sealed class ExtensionFilesWindowViewModel : ObservableObject
             return;
         }
 
-        List<DeleteTarget> targets = DisplayedFiles
+        List<DeleteTarget> targets = _filteredFiles
             .Where(static f => f.IsSelectedForDeletion)
             .Select(static f => new DeleteTarget(f.FullPath, f.SizeBytes))
             .ToList();
@@ -268,15 +346,22 @@ public sealed class ExtensionFilesWindowViewModel : ObservableObject
             return;
         }
 
+        int offPageSelectedCount = targets.Count - CurrentPageSelectedFilesCount;
+        string? extraWarning = offPageSelectedCount > 0
+            ? $"안내: 현재 화면(1페이지) 외 다른 페이지에서 선택된 항목 {offPageSelectedCount:N0}개가 함께 포함되어 총 {targets.Count:N0}개 항목을 한 번에 휴지통으로 이동합니다."
+            : null;
+
         IsDeleting = true;
         try
         {
-            IReadOnlyList<string> deletedPaths = await _deleteTargetsAsync(targets);
+            IReadOnlyList<string> deletedPaths = _deleteTargetsWithWarningAsync is not null
+                ? await _deleteTargetsWithWarningAsync(targets, extraWarning)
+                : await _deleteTargetsAsync(targets);
             if (deletedPaths.Count > 0)
             {
                 var deletedSet = new HashSet<string>(deletedPaths, StringComparer.OrdinalIgnoreCase);
                 _loadedFiles.RemoveAll(f => deletedSet.Contains(f.FullPath));
-                ApplySearchFilter();
+                ApplySearchFilter(resetPage: false);
                 StatusMessage = $"{deletedPaths.Count:N0}개 항목을 Windows 휴지통으로 이동했습니다. 메인 창 통계에도 즉시 반영되었습니다.";
                 await LoadAsync();
             }
@@ -310,17 +395,62 @@ public sealed class ExtensionFilesWindowViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Selects ONLY the currently visible items in <see cref="DisplayedFiles"/>
-    /// so items hidden by <see cref="SearchText"/> are never accidentally selected.
+    /// Selects ONLY the items on the current page (clearing off-page selections in the active filter)
+    /// for safe page-by-page cleanup.
     /// </summary>
-    private void SelectAllDisplayedFiles()
+    private void SelectCurrentPageFiles()
+    {
+        _isBulkUpdatingSelection = true;
+        try
+        {
+            for (int i = 0; i < _filteredFiles.Count; i++)
+            {
+                _filteredFiles[i].IsSelectedForDeletion = false;
+            }
+
+            for (int i = 0; i < DisplayedFiles.Count; i++)
+            {
+                DisplayedFiles[i].IsSelectedForDeletion = true;
+            }
+        }
+        finally
+        {
+            _isBulkUpdatingSelection = false;
+        }
+
+        NotifySelectionChanged();
+    }
+
+    private void ToggleCurrentPageSelection(bool isSelected)
     {
         _isBulkUpdatingSelection = true;
         try
         {
             for (int i = 0; i < DisplayedFiles.Count; i++)
             {
-                DisplayedFiles[i].IsSelectedForDeletion = true;
+                DisplayedFiles[i].IsSelectedForDeletion = isSelected;
+            }
+        }
+        finally
+        {
+            _isBulkUpdatingSelection = false;
+        }
+
+        NotifySelectionChanged();
+    }
+
+    /// <summary>
+    /// Selects ALL items across all pages in <see cref="_filteredFiles"/>
+    /// (never selecting items hidden by <see cref="SearchText"/>).
+    /// </summary>
+    private void SelectAllFilteredFiles()
+    {
+        _isBulkUpdatingSelection = true;
+        try
+        {
+            for (int i = 0; i < _filteredFiles.Count; i++)
+            {
+                _filteredFiles[i].IsSelectedForDeletion = true;
             }
         }
         finally
@@ -336,9 +466,9 @@ public sealed class ExtensionFilesWindowViewModel : ObservableObject
         _isBulkUpdatingSelection = true;
         try
         {
-            for (int i = 0; i < DisplayedFiles.Count; i++)
+            for (int i = 0; i < _filteredFiles.Count; i++)
             {
-                DisplayedFiles[i].IsSelectedForDeletion = false;
+                _filteredFiles[i].IsSelectedForDeletion = false;
             }
         }
         finally
@@ -349,12 +479,28 @@ public sealed class ExtensionFilesWindowViewModel : ObservableObject
         NotifySelectionChanged();
     }
 
-    private void ApplySearchFilter()
+    private void GoToPreviousPage()
+    {
+        if (CurrentPage > 1)
+        {
+            CurrentPage--;
+        }
+    }
+
+    private void GoToNextPage()
+    {
+        if (CurrentPage < TotalPages)
+        {
+            CurrentPage++;
+        }
+    }
+
+    private void ApplySearchFilter(bool resetPage = true)
     {
         string query = SearchText?.Trim() ?? string.Empty;
         bool hasQuery = query.Length > 0;
 
-        DisplayedFiles.Clear();
+        _filteredFiles.Clear();
         for (int i = 0; i < _loadedFiles.Count; i++)
         {
             FilteredFileItemViewModel item = _loadedFiles[i];
@@ -362,11 +508,50 @@ public sealed class ExtensionFilesWindowViewModel : ObservableObject
                 item.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                 item.FullPath.Contains(query, StringComparison.OrdinalIgnoreCase))
             {
-                DisplayedFiles.Add(item);
+                _filteredFiles.Add(item);
             }
         }
 
+        if (resetPage)
+        {
+            _currentPage = 1;
+        }
+
+        RefreshDisplayedPage();
+    }
+
+    private void RefreshDisplayedPage()
+    {
+        int totalPages = TotalPages;
+        if (_currentPage > totalPages)
+        {
+            _currentPage = totalPages;
+        }
+        else if (_currentPage < 1)
+        {
+            _currentPage = 1;
+        }
+
+        DisplayedFiles.Clear();
+        int skip = (_currentPage - 1) * _pageSize;
+        int end = Math.Min(skip + _pageSize, _filteredFiles.Count);
+        for (int i = skip; i < end; i++)
+        {
+            DisplayedFiles.Add(_filteredFiles[i]);
+        }
+
+        NotifyPaginationChanged();
         NotifySelectionChanged();
+    }
+
+    private void NotifyPaginationChanged()
+    {
+        OnPropertyChanged(nameof(CurrentPage));
+        OnPropertyChanged(nameof(TotalPages));
+        OnPropertyChanged(nameof(FilteredFilesCount));
+        OnPropertyChanged(nameof(PageSummaryText));
+        PreviousPageCommand.RaiseCanExecuteChanged();
+        NextPageCommand.RaiseCanExecuteChanged();
     }
 
     private bool CanDeleteSelectedFiles() =>
@@ -381,10 +566,12 @@ public sealed class ExtensionFilesWindowViewModel : ObservableObject
 
         OnPropertyChanged(nameof(HasDisplayedFiles));
         OnPropertyChanged(nameof(SelectedFilesCount));
+        OnPropertyChanged(nameof(CurrentPageSelectedFilesCount));
         OnPropertyChanged(nameof(SelectedFilesTotalBytes));
         OnPropertyChanged(nameof(SelectedFilesSummary));
         OnPropertyChanged(nameof(AreAllDisplayedFilesSelected));
         DeleteSelectedFilesCommand.RaiseCanExecuteChanged();
+        SelectCurrentPageCommand.RaiseCanExecuteChanged();
         SelectAllCommand.RaiseCanExecuteChanged();
         ClearSelectionCommand.RaiseCanExecuteChanged();
     }
@@ -393,8 +580,11 @@ public sealed class ExtensionFilesWindowViewModel : ObservableObject
     {
         ReloadCommand.RaiseCanExecuteChanged();
         DeleteSelectedFilesCommand.RaiseCanExecuteChanged();
+        SelectCurrentPageCommand.RaiseCanExecuteChanged();
         SelectAllCommand.RaiseCanExecuteChanged();
         ClearSelectionCommand.RaiseCanExecuteChanged();
+        PreviousPageCommand.RaiseCanExecuteChanged();
+        NextPageCommand.RaiseCanExecuteChanged();
         OpenSelectedInExplorerCommand.RaiseCanExecuteChanged();
     }
 }

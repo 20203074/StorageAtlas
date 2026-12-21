@@ -150,7 +150,8 @@
                           AlternatingRowBackground="#F8FAFC"
                           BorderThickness="0"
                           CanUserAddRows="False"
-                          CanUserDeleteRows="False">
+                          CanUserDeleteRows="False"
+                          EnableRowVirtualization="True">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="용량" Binding="{Binding SizeText}" Width="95">
                             <DataGridTextColumn.ElementStyle>

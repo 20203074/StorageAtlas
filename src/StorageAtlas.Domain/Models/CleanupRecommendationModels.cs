@@ -12,7 +12,8 @@ public enum CleanupRuleKind
     TemporaryOrCache = 0,
     OldInstaller = 1,
     LargeStaleFile = 2,
-    OldLargeArchive = 3
+    OldLargeArchive = 3,
+    BrowserCacheAndLoginData = 4
 }
 
 public sealed record CleanupRecommendation(

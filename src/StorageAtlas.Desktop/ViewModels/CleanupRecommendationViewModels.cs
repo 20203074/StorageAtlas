@@ -8,6 +8,7 @@ public static class CleanupRecommendationVisualMetadata
     public static string GetRuleTitle(CleanupRuleKind kind) => kind switch
     {
         CleanupRuleKind.TemporaryOrCache => "임시·캐시·로그",
+        CleanupRuleKind.BrowserCacheAndLoginData => "로그인·브라우저 정보",
         CleanupRuleKind.OldInstaller => "오래된 설치 파일",
         CleanupRuleKind.LargeStaleFile => "대용량 미사용",
         CleanupRuleKind.OldLargeArchive => "오래된 대용량 압축",

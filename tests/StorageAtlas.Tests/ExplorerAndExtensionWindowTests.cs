@@ -159,7 +159,7 @@ public sealed class ExplorerAndExtensionWindowTests : IDisposable
         await mainVm.RefreshRecommendationsAsync();
 
         Assert.Equal(2, mainVm.FilteredRecommendations.Count);
-        Assert.Equal(4, mainVm.RecommendationRuleSummaries.Count);
+        Assert.Equal(5, mainVm.RecommendationRuleSummaries.Count);
 
         // Filter by TemporaryOrCache rule card
         CleanupRuleSummaryItemViewModel tempCard = Assert.Single(mainVm.RecommendationRuleSummaries, r => r.RuleKind == CleanupRuleKind.TemporaryOrCache);
