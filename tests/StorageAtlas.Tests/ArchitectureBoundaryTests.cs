@@ -35,7 +35,8 @@ public sealed class ArchitectureBoundaryTests
         Assert.DoesNotContain(references, r => IsUiAssembly(r.Name));
         Assert.DoesNotContain(
             references,
-            r => string.Equals(r.Name, "StorageAtlas.Desktop", StringComparison.OrdinalIgnoreCase));
+            r => string.Equals(r.Name, "StorageAtlas.Desktop", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(r.Name, "StorageAtlas", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -134,7 +135,8 @@ public sealed class ArchitectureBoundaryTests
             r => string.Equals(r.Name, "StorageAtlas.Infrastructure", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(
             references,
-            r => string.Equals(r.Name, "StorageAtlas.Desktop", StringComparison.OrdinalIgnoreCase));
+            r => string.Equals(r.Name, "StorageAtlas.Desktop", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(r.Name, "StorageAtlas", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(
             references,
             r => r.Name is not null && r.Name.StartsWith("Microsoft.Data.Sqlite", StringComparison.OrdinalIgnoreCase));

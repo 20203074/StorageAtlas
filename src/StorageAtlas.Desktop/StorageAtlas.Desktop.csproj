@@ -1,12 +1,28 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
+    <AssemblyName>StorageAtlas</AssemblyName>
+    <RootNamespace>StorageAtlas.Desktop</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <RollForward>Major</RollForward>
+
+    <!-- Release & Product Metadata -->
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Product>StorageAtlas</Product>
+    <AssemblyTitle>StorageAtlas</AssemblyTitle>
+    <Company>StorageAtlas</Company>
+    <Description>Windows 내부 드라이브 및 외장하드 오프라인 카탈로그 · 안전 저장공간 정리 도구</Description>
+    <Copyright>Copyright © 2026 StorageAtlas</Copyright>
+
+    <!-- Single-File Packaging Defaults -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
 
   <ItemGroup>

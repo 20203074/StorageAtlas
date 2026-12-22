@@ -110,9 +110,9 @@ dotnet test StorageAtlas.sln --configuration Debug
 dotnet run --project src/StorageAtlas.Desktop/StorageAtlas.Desktop.csproj
 ```
 
-### 단일 실행 파일(`.exe`) 배포 (Publish)
+### 단일 실행 파일(`StorageAtlas.exe`) 배포 (Publish)
 
-**.NET 런타임 포함(Self-Contained) 단일 `.exe` 배포** (대상 PC에 .NET 런타임 미설치 시 권장):
+**.NET 런타임 포함(Self-Contained) 단일 `StorageAtlas.exe` 배포** (대상 PC에 .NET 런타임 미설치 시 권장, 약 70MB):
 ```powershell
 dotnet publish src/StorageAtlas.Desktop/StorageAtlas.Desktop.csproj `
   -c Release `
@@ -120,10 +120,13 @@ dotnet publish src/StorageAtlas.Desktop/StorageAtlas.Desktop.csproj `
   --self-contained true `
   -p:PublishSingleFile=true `
   -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:EnableCompressionInSingleFile=true `
+  -p:DebugType=none `
+  -p:DebugSymbols=false `
   -o publish/win-x64-standalone
 ```
 
-**.NET 8 Desktop Runtime 설치 PC용 경량 단일 `.exe` 배포**:
+**.NET 8 Desktop Runtime 설치 PC용 경량 단일 `StorageAtlas.exe` 배포**:
 ```powershell
 dotnet publish src/StorageAtlas.Desktop/StorageAtlas.Desktop.csproj `
   -c Release `
@@ -131,6 +134,9 @@ dotnet publish src/StorageAtlas.Desktop/StorageAtlas.Desktop.csproj `
   --self-contained false `
   -p:PublishSingleFile=true `
   -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:EnableCompressionInSingleFile=true `
+  -p:DebugType=none `
+  -p:DebugSymbols=false `
   -o publish/win-x64-fdd
 ```
 
@@ -139,3 +145,37 @@ dotnet publish src/StorageAtlas.Desktop/StorageAtlas.Desktop.csproj `
 ## 로컬 데이터 저장 경로
 - SQLite 카탈로그 / 해시 캐시 / 삭제 이력 DB: `%LocalAppData%\StorageAtlas\catalog.db`
 - 앱 실행 시 디렉터리와 스키마가 자동으로 초기화됩니다.
+
+---
+
+## 사용 방법
+
+### 1. 앱 실행 및 권한 설정
+1. 빌드된 단일 실행 파일(`publish/win-x64-standalone/StorageAtlas.exe`)을 더블클릭하거나 `dotnet run --project src/StorageAtlas.Desktop/StorageAtlas.Desktop.csproj`로 실행합니다.
+2. 기본적으로 **일반 권한**으로 실행됩니다. 시스템 드라이브(`C:\`)에서 접근 거부 스킵을 줄이고 싶다면 상단 툴바의 **`관리자 권한으로 다시 시작`** 버튼을 클릭해 UAC 승인을 거쳐 재실행할 수 있습니다. (UAC를 취소해도 일반 권한으로 그대로 계속 사용할 수 있으며, 관리자 권한에서도 보호 경로 삭제는 차단됩니다.)
+
+### 2. 드라이브·폴더 스캔 및 오프라인 카탈로그 저장
+1. 상단에서 연결된 내부 드라이브 또는 외장하드를 선택하거나 **`폴더 선택`**으로 특정 폴더를 지정한 뒤 **`스캔 시작`**을 누릅니다.
+2. 스캔이 완료되면 좌측 폴더 트리가 **누적 용량 내림차순**으로 정렬되며, **`스캔 완료 시 자동 저장`**이 켜져 있으면 SQLite 오프라인 카탈로그에 스냅샷이 자동 저장됩니다.
+3. 외장하드를 분리한 뒤에도 좌측 **저장된 카탈로그** 목록에서 `Offline` 배지가 붙은 스냅샷을 선택하고 **`스냅샷 불러오기`**를 누르면 트리 조회, 확장자 통계, **오프라인 검색** 탭의 파일명·확장자 검색을 그대로 사용할 수 있습니다. (오프라인 상태에서는 삭제 및 탐색기 열기가 안전하게 차단됩니다.)
+
+### 3. 확장자 통계 확인 및 전용 창(`ExtensionFilesWindow`) 활용
+1. 우측 **`확장자 통계`** 탭에서 누적 비율 막대와 8개 카테고리 카드(`영상`, `이미지`, `오디오`, `압축`, `문서`, `실행/바이너리`, `코드/설정`, `기타`)로 용량 비중을 확인합니다.
+2. 원하는 카테고리 카드를 **한 번 클릭**하면 카드가 강조 표시되면서 하단 확장자 표가 해당 카테고리로 필터링되고, **전용 파일 창(`ExtensionFilesWindow`)**이 바로 열려 해당 카테고리의 실제 파일 목록을 보여줍니다. (같은 카드를 다시 클릭하거나 **`필터 해제`**를 누르면 전체 보기로 복귀합니다.)
+3. 하단 확장자 표의 특정 확장자 행(예: `.mp4`, `(없음)`)을 **더블클릭**하거나 **`새 창에서 파일 보기`**를 눌러 특정 확장자 파일만 따로 조회·검색할 수 있습니다.
+
+### 4. 중복 파일·미사용 파일·정리 추천 분석
+- **`정리 추천` 탭**: 스캔 완료 후 자동 분석되며 상단 5개 요약 카드를 클릭해 유형별로 필터링할 수 있습니다.
+  - **`임시·캐시·로그 (안전)`**: 비브라우저 앱의 임시·캐시·로그·덤프 파일만 포함됩니다.
+  - **`로그인·브라우저 정보 (주의)`**: Chrome·Edge·Firefox·Whale·WebView2·Discord/Slack/Notion 등의 웹 캐시·쿠키·로그인·세션 파일이 안전 범위에서 별도 분리되어 표시됩니다.
+  - **`오래된 설치 파일` / `대용량 미사용` / `오래된 대용량 압축`**: 용량과 미수정 기간 기준으로 확인 후 정리할 수 있습니다.
+- **`중복 파일` 탭**: **`보호 경로(시스템 폴더) 제외`**를 유지한 채 **`중복 분석 시작`**을 누르면 3단계 SHA-256 + SQLite 해시 캐시로 중복 그룹을 찾습니다. 그룹 선택 후 **`중복본만 자동 선택 (원본 1개 유지)`**를 누르면 원본 1개를 남기고 사본만 안전하게 체크되며, **`선택 해제`**로 한 번에 초기화할 수 있습니다.
+- **`미사용 파일` 탭**: 미사용 기간(90일/180일/365일/사용자 지정), 최소 크기, 기준 시각(`수정일` / `접근일`)을 설정하고 **`필터 적용`**을 누릅니다.
+
+### 5. 일괄 선택(1페이지씩 삭제 vs 전체 페이지 삭제) 및 휴지통 이동
+대용량 파일, 미사용 파일, 정리 추천 탭 및 `ExtensionFilesWindow` 하단에는 페이지네이션 바(`◀ 이전` / `1 / N 페이지` / `다음 ▶`, `페이지당: 50 / 100 / 200 / 500`)가 제공되며 두 가지 방식으로 정리할 수 있습니다.
+
+1. **1페이지씩 확인하며 삭제**: **`현재 페이지 선택`**(또는 표 왼쪽 상단 헤더 체크박스)을 클릭해 현재 보고 있는 1페이지 항목만 선택한 뒤 **`선택 항목 휴지통으로 이동`**을 누릅니다.
+2. **페이지 상관없이 한 번에 삭제**: **`전체 페이지 선택`**을 클릭해 현재 적용된 필터·검색 조건 내 모든 페이지 항목을 일괄 선택한 뒤 **`선택 항목 휴지통으로 이동`**을 누릅니다. (숨겨진 필터/검색 외 항목은 선택되지 않습니다.)
+3. 삭제 버튼 왼쪽 배지(`선택: N개 (X GB)`)로 선택 개수와 확보 예정 용량을 확인한 뒤 실행하면 반드시 **휴지통 이동 확인 모달**이 열립니다. 다중 페이지 항목이나 `로그인·브라우저 정보`가 포함된 경우 주의 안내가 표시되며, 최종 확인 시 영구 삭제 없이 **Windows 휴지통으로만 이동**되고 결과가 **`삭제 이력`** 탭에 기록됩니다.
+4. 파일 위치가 궁금할 때는 어느 목록이나 폴더 트리에서나 우클릭 메뉴 또는 **`탐색기에서 열기`** 버튼으로 Windows 탐색기에서 해당 파일을 바로 확인할 수 있습니다.

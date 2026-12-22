@@ -10,6 +10,7 @@
 TestResults/
 coverage*.xml
 coverage*.json
+publish/
 
 ## JetBrains Rider / VS Code
 .idea/

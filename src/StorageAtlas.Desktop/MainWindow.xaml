@@ -6,7 +6,7 @@
         xmlns:vm="clr-namespace:StorageAtlas.Desktop.ViewModels"
         xmlns:controls="clr-namespace:StorageAtlas.Desktop.Controls"
         mc:Ignorable="d"
-        Title="StorageAtlas — 오프라인 카탈로그 &amp; 안전 정리 도구 (Phase 5)"
+        Title="StorageAtlas v1.0.0 — 오프라인 카탈로그 &amp; 안전 정리 도구"
         Height="860"
         Width="1480"
         MinHeight="640"
