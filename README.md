@@ -91,7 +91,10 @@ StorageAtlas.sln
 
 ## 실행 및 테스트 방법
 
-### 요구 환경
+### 다운로드 (권장)
+- GitHub [Releases 페이지](https://github.com/20203074/StorageAtlas/releases/latest)에서 **`StorageAtlas.exe`**를 내려받아 별도 설치 없이 바로 실행할 수 있습니다. (Windows 10/11 x64, .NET 런타임 포함 단일 실행 파일)
+
+### 요구 환경 (직접 빌드 시)
 - **OS**: Windows 10 / Windows 11 (x64)
 - **SDK**: [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) 이상 (`.NET 8` 타깃, `Desktop` 및 `Tests`는 상위 메이저 런타임 롤포워드 지원)
 

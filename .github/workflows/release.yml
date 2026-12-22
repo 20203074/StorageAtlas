@@ -1,0 +1,93 @@
+name: Release StorageAtlas (Windows x64)
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Resolve release tag and version
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            "${{ github.event.inputs.tag }}"
+          } else {
+            "${{ github.ref_name }}"
+          }
+          $version = $tag.TrimStart('v')
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Resolved release tag: $tag (version: $version)"
+
+      - name: Restore dependencies
+        run: dotnet restore StorageAtlas.sln
+
+      - name: Build and run all unit & safety tests
+        run: dotnet test StorageAtlas.sln --configuration Release --no-restore --verbosity normal
+
+      - name: Publish self-contained single-file StorageAtlas.exe (win-x64)
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          $numericVer = ($ver -split '-')[0]
+          $assemblyVer = "$numericVer.0"
+          dotnet publish src/StorageAtlas.Desktop/StorageAtlas.Desktop.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:DebugType=none `
+            -p:DebugSymbols=false `
+            -p:Version=$ver `
+            -p:AssemblyVersion=$assemblyVer `
+            -p:FileVersion=$assemblyVer `
+            -o publish/win-x64-standalone
+
+      - name: Generate SHA-256 checksum
+        shell: pwsh
+        run: |
+          $exePath = "publish/win-x64-standalone/StorageAtlas.exe"
+          $hash = (Get-FileHash -Path $exePath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  StorageAtlas.exe" | Set-Content -Path "publish/win-x64-standalone/StorageAtlas-win-x64.sha256.txt" -Encoding ascii
+          Get-Item $exePath | Select-Object Name, Length
+          Get-Content "publish/win-x64-standalone/StorageAtlas-win-x64.sha256.txt"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: StorageAtlas ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          body: |
+            ## StorageAtlas ${{ steps.meta.outputs.tag }} (Windows x64)
+
+            ### 다운로드 및 실행
+            - 아래 Assets에서 **`StorageAtlas.exe`**를 내려받아 바로 실행하세요.
+            - .NET 8 런타임과 SQLite 네이티브 라이브러리가 포함된 **단일 실행 파일**이므로 별도 설치 없이 Windows 10/11 (x64)에서 즉시 실행됩니다.
+            - 무결성 검증용 체크섬: `StorageAtlas-win-x64.sha256.txt`
+          files: |
+            publish/win-x64-standalone/StorageAtlas.exe
+            publish/win-x64-standalone/StorageAtlas-win-x64.sha256.txt
